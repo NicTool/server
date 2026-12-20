@@ -61,13 +61,13 @@
   "homepage": "https://github.com/NicTool/server#readme",
   "dependencies": {
     "@nictool/api": "^3.0.3",
-    "@nictool/dns-nameserver": "^0.10.0",
-    "@nictool/dns-resource-record": "^1.9.0",
-    "@nictool/dns-zone": "^1.2.4",
-    "@nictool/validate": "^0.9.2",
-    "joi": "^18.2.3",
-    "mysql2": "^3.23.2",
-    "smol-toml": "^1.7.1"
+    "@nictool/dns-nameserver": "^0.11.0",
+    "@nictool/dns-resource-record": "^2.0.0",
+    "@nictool/dns-zone": "^1.4.0",
+    "@nictool/validate": "^1.0.1",
+    "joi": "^18.3.0",
+    "mysql2": "^3.24.6",
+    "smol-toml": "^1.9.1"
   },
   "prettier": {
     "printWidth": 90,
@@ -76,11 +76,11 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "eslint": "^10.8.0",
-    "globals": "^17.8.0",
-    "@playwright/test": "^1.62.1",
-    "jsdom": "^30.0.1",
+    "eslint": "^10.13.0",
+    "globals": "^17.13.0",
+    "@playwright/test": "^1.64.1",
+    "jsdom": "^30.1.3",
     "lit": "^3.3.3",
-    "vite": "^8.2.0"
+    "vite": "^8.3.4"
   }
 }
