@@ -199,6 +199,7 @@ const configuratorRoutes = [
   ['/nt/config', 'POST'],
   ['/nt/config?x', 'GET'],
   ['/nt/api-config', 'GET'],
+  ['/nt/api-config', 'POST'],
   ['/nt/check-path?path=/tmp', 'GET'],
   ['/nt/check-dsn?dsn=mysql://x/y', 'GET'],
   ['/nt/detect-schema?dsn=mysql://x/y', 'GET'],
@@ -266,6 +267,20 @@ async function adminLogin() {
   })
   return (await res.json()).session.token
 }
+
+test('setup can download api.json before anything is saved', { skip }, async () => {
+  const post = (body) =>
+    fetch(`${unconfiguredBase}/nt/api-config`, { method: 'POST', body })
+
+  const store = { type: 'mysql', host: 'db.example.com', password: 'pw' }
+  const res = await post(JSON.stringify({ store: { ...store, path: '/unused' } }))
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('content-disposition'), /filename="api\.json"/)
+  assert.deepEqual(await res.json(), { store })
+
+  for (const bad of ['{', 'null', '{}', '{"store":{"type":"json"}}'])
+    assert.equal((await post(bad)).status, 400, bad)
+})
 
 // The save flips `configured` and the page then polls this to learn whether the
 // API came up. Gating it would fail every first-run install at the last step.

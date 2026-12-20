@@ -149,6 +149,8 @@ async function handleRequest(req, res, ctx) {
     if (url === '/nt/init-schema' && method === 'POST') return await initSchema(req, res)
     if (url === '/nt/api-config' && method === 'GET')
       return await serveApiConfig(res, ctx)
+    if (url === '/nt/api-config' && method === 'POST')
+      return await buildApiConfig(req, res)
     if (url === '/nt/service' && method === 'GET') return serveService(res, ctx)
     if (url === '/nt/service' && method === 'POST')
       return await controlService(req, res, ctx)
@@ -648,8 +650,8 @@ async function saveConfig(req, res, ctx) {
 
   try {
     // The store connection belongs to the API, not to the server. In remote
-    // mode there is no local API to configure — the operator downloads the
-    // same file from /nt/api-config and drops it in on the API host.
+    // mode there is no local API to configure — the operator downloads that
+    // file from /nt/api-config and drops it in on the API host.
     if (mode !== 'remote') await writeApiConfig(ctx.configDir, submitted.store)
 
     await writeBootstrap(ctx.configDir, config)
@@ -661,6 +663,17 @@ async function saveConfig(req, res, ctx) {
     respond(res, 500, 'application/json', JSON.stringify({ error: err.message }))
   }
 }
+
+const storeSchema = Joi.object({
+  type: Joi.string().valid('json', 'toml', 'directory', 'mysql').required(),
+  path: Joi.when('type', {
+    is: Joi.valid('json', 'toml', 'directory'),
+    then: Joi.string().required(),
+    otherwise: Joi.string().allow('').optional(),
+  }),
+})
+  .unknown(true)
+  .required()
 
 function validateConfig(config) {
   const schema = Joi.object({
@@ -681,16 +694,7 @@ function validateConfig(config) {
       }),
       scheme: Joi.string().valid('http', 'https').optional(),
     }).required(),
-    store: Joi.object({
-      type: Joi.string().valid('json', 'toml', 'directory', 'mysql').required(),
-      path: Joi.when('type', {
-        is: Joi.valid('json', 'toml', 'directory'),
-        then: Joi.string().required(),
-        otherwise: Joi.string().allow('').optional(),
-      }),
-    })
-      .unknown(true)
-      .required(),
+    store: storeSchema,
   }).unknown(true)
 
   const { error } = schema.validate(config, { abortEarly: true })
@@ -874,6 +878,29 @@ async function serveApiConfig(res, ctx) {
     )
   }
 
+  sendApiConfig(res, store)
+}
+
+/**
+ * The same file from the form's current settings. Saving leaves the configurator
+ * and puts it behind a login, so setup has to fetch this first.
+ */
+async function buildApiConfig(req, res) {
+  const fail = (error) => respond(res, 400, 'application/json', JSON.stringify({ error }))
+
+  let body
+  try {
+    body = JSON.parse(await readBody(req))
+  } catch {
+    return fail('Invalid JSON')
+  }
+
+  const { error } = storeSchema.validate(body?.store)
+  if (error) return fail(error.message)
+  sendApiConfig(res, body.store)
+}
+
+function sendApiConfig(res, store) {
   res.writeHead(200, {
     'Content-Type': 'application/json',
     'Content-Disposition': 'attachment; filename="api.json"',

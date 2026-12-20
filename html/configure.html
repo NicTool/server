@@ -369,11 +369,13 @@
                 </div>
               </div>
               <p class="field-note">
-                The remote API needs its own config. Save this page, then download
-                <code>api.json</code> and place it in the API host's config directory (or
-                point <code>NICTOOL_CONF_DIR</code> at it).
+                The remote API needs its own config. Complete the data store below,
+                download <code>api.json</code>, and place it in the API host's config
+                directory (or point <code>NICTOOL_CONF_DIR</code> at it). Then save this
+                page.
               </p>
               <button type="button" id="download-api-config">Download api.json</button>
+              <span class="field-note" id="n-download"></span>
             </div>
           </div>
         </div>
@@ -812,6 +814,7 @@
         const a = validateAPI()
 
         document.getElementById('btn-save').disabled = !(i && s && a)
+        document.getElementById('download-api-config').disabled = !s
         document.getElementById('save-reason').textContent = saveBlockedReason(i, s, a)
         syncApiToggle(s && a)
         syncStoreLock()
@@ -1092,6 +1095,30 @@
         }
       }
 
+      async function downloadApiConfig() {
+        const note = document.getElementById('n-download')
+        note.textContent = ''
+        note.className = 'field-note'
+
+        try {
+          const res = await fetch('/nt/api-config', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ store: collectConfig().store }),
+          })
+          if (!res.ok) throw new Error((await res.json()).error || 'Download failed')
+
+          const link = document.createElement('a')
+          link.href = URL.createObjectURL(await res.blob())
+          link.download = 'api.json'
+          link.click()
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+        } catch (err) {
+          note.textContent = '✗ ' + err.message
+          note.className = 'field-note err'
+        }
+      }
+
       // The API is initialized after the config response flushes, so poll rather
       // than assuming it is up the moment the save returns.
       async function waitForApi() {
@@ -1137,9 +1164,9 @@
 
       document.getElementById('btn-api-toggle').addEventListener('click', toggleApi)
 
-      document.getElementById('download-api-config').addEventListener('click', () => {
-        window.location = '/nt/api-config'
-      })
+      document
+        .getElementById('download-api-config')
+        .addEventListener('click', downloadApiConfig)
 
       // store-path triggers async filesystem check
       const storePathEl = document.getElementById('store-path')

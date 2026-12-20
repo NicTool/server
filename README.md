@@ -137,9 +137,9 @@ The server's own settings live in `<config-dir>/etc/nictool.json`, and the API's
 store connection in `<config-dir>/etc/api.json`. Both are created by the web
 configurator but can also be edited by hand. The server reads them on every start.
 
-To run the API on a different host, set its mode to **remote** and use the
-configurator's **Download api.json** button; drop that file into the API host's
-config directory, or point `NICTOOL_CONF_DIR` at it.
+To run the API on a different host, set its mode to **remote** and, before saving,
+use the configurator's **Download api.json** button; drop that file into the API
+host's config directory, or point `NICTOOL_CONF_DIR` at it.
 
 ### Data store options
 
