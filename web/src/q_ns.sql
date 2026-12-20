@@ -1,0 +1,1 @@
+SELECT z.deleted AS zone_deleted, COUNT(DISTINCT z.nt_zone_id) AS zones FROM nt_zone_nameserver nzns JOIN nt_zone z ON z.nt_zone_id = nzns.nt_zone_id LEFT JOIN nt_nameserver n ON n.nt_nameserver_id = nzns.nt_nameserver_id WHERE n.nt_nameserver_id IS NULL OR n.deleted = 1 GROUP BY z.deleted;
