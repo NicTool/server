@@ -161,6 +161,38 @@ test.describe('configurator flow', () => {
     await expect(page.locator('#download-api-config')).toBeVisible()
   })
 
+  test('the drop-in config downloads from the unsaved form', async ({ page }) => {
+    let sent
+    await page.route('**/nt/api-config', (route) => {
+      sent = route.request().postDataJSON()
+      return route.fulfill({ json: { store: sent.store } })
+    })
+
+    await page.goto('/configure.html')
+    await page.selectOption('#api-mode', 'remote')
+    await expect(page.locator('#download-api-config')).toBeDisabled()
+    await page.fill('#store-path', '/var/lib/nictool')
+    await expect(page.locator('#download-api-config')).toBeEnabled()
+
+    const downloading = page.waitForEvent('download')
+    await page.click('#download-api-config')
+    expect((await downloading).suggestedFilename()).toBe('api.json')
+    expect(sent.store).toEqual({ type: 'json', path: '/var/lib/nictool' })
+    expect(posted).toBeNull()
+  })
+
+  test('a refused drop-in config says why', async ({ page }) => {
+    await page.route('**/nt/api-config', (route) =>
+      route.fulfill({ status: 400, json: { error: 'no such store' } }),
+    )
+
+    await page.goto('/configure.html')
+    await page.selectOption('#api-mode', 'remote')
+    await page.fill('#store-path', '/var/lib/nictool')
+    await page.click('#download-api-config')
+    await expect(page.locator('#n-download')).toContainText('no such store')
+  })
+
   test('in_process mode hides the API connection fields', async ({ page }) => {
     await page.goto('/configure.html')
     await page.selectOption('#api-mode', 'remote')

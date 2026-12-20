@@ -124,8 +124,19 @@ async function handleRequest(req, res, ctx) {
       return await serveFile(res, page)
     }
 
-    if (needsAuth(url, method, ctx) && !(await isAuthenticated(req, ctx)))
-      return refuseUnauthenticated(res, ctx)
+    if (needsAuth(url, method, ctx)) {
+      const user = await sessionUser(req, ctx)
+      if (!user) return refuseUnauthenticated(res, ctx)
+      if (!url.startsWith('/nt/nameservers/') && !(await isAdmin(user, req, ctx))) {
+        if (url === '/nt/config' && method === 'GET') return await serveUiConfig(res, ctx)
+        return respond(
+          res,
+          403,
+          'application/json',
+          JSON.stringify({ error: 'Forbidden' }),
+        )
+      }
+    }
 
     if (url === '/nt/config' && method === 'GET') return await serveConfig(res, ctx)
     if (url === '/nt/config' && method === 'POST') return await saveConfig(req, res, ctx)
@@ -138,11 +149,13 @@ async function handleRequest(req, res, ctx) {
     if (url === '/nt/init-schema' && method === 'POST') return await initSchema(req, res)
     if (url === '/nt/api-config' && method === 'GET')
       return await serveApiConfig(res, ctx)
+    if (url === '/nt/api-config' && method === 'POST')
+      return await buildApiConfig(req, res)
     if (url === '/nt/service' && method === 'GET') return serveService(res, ctx)
     if (url === '/nt/service' && method === 'POST')
       return await controlService(req, res, ctx)
     if (url === '/nt/status' && method === 'GET')
-      return await serveStatus(res, ctx, await isAuthenticated(req, ctx))
+      return await serveStatus(res, ctx, Boolean(await sessionUser(req, ctx)))
     if (url === '/nt/nameservers/status' && method === 'GET')
       return serveNameserversStatus(res, ctx)
 
@@ -225,14 +238,25 @@ async function serveStatic(req, res, rootDir, urlPrefix) {
  * without it the form comes up blank on every visit and the operator retypes
  * a connection the server already has.
  */
-async function serveConfig(res, { configDir, nicConfig, suggestedPorts, host }) {
+async function serveConfig(res, ctx) {
+  const config = await fullConfig(ctx)
+  respond(res, 200, 'application/json', JSON.stringify(config, null, 2))
+}
+
+// The web UI reads these two for every user; the rest holds the store's password.
+async function serveUiConfig(res, ctx) {
+  const { zone, store } = await fullConfig(ctx)
+  const config = { zone, store: store && { type: store.type } }
+  respond(res, 200, 'application/json', JSON.stringify(config, null, 2))
+}
+
+async function fullConfig({ configDir, nicConfig, suggestedPorts, host }) {
   const store = (await readApiConfig(configDir).catch(() => null))?.store ?? null
 
   const config = nicConfig ? { ...nicConfig } : { _suggested: suggestedPorts ?? {} }
   if (store?.type && !config.store) config.store = store
   config._hostname = host
-
-  respond(res, 200, 'application/json', JSON.stringify(config, null, 2))
+  return config
 }
 
 /**
@@ -467,8 +491,8 @@ async function checkDsn(req, res) {
  * demand a token: on a fresh install there is no account to get one with, and
  * gating it would leave the operator unable to set NicTool up at all. The flip
  * side is that these same routes rewrite the store, initialize a schema, hand
- * out api.json and stop services — so they close the moment the site is
- * configured and somebody could log in.
+ * out api.json and stop services — so they close to all but admins the moment
+ * the site is configured and somebody could log in.
  *
  * Two read-only exceptions stay open either way:
  *   GET /nt/status   a liveness probe; its nameserver detail is withheld
@@ -478,11 +502,13 @@ async function checkDsn(req, res) {
  *                    setup at its last step. The store URI it reports already
  *                    redacts the password.
  *
- * /nt/nameservers/* is never part of setup, so it always requires a token.
+ * /nt/nameservers/* is never part of setup, so it always requires a token, any
+ * user's.
  *
- * Locked out because the API will not start? The bootstrap file is the switch:
- * set `configured: false` in etc/nictool.json (or move it aside) and restart.
- * Recovery is via the disk — the same access whoever installed this already had.
+ * Locked out because the API will not start, or nobody is an admin? The
+ * bootstrap file is the switch: set `configured: false` in etc/nictool.json (or
+ * move it aside) and restart. Recovery is via the disk — the same access whoever
+ * installed this already had.
  */
 function needsAuth(url, method, ctx) {
   if (!url?.startsWith('/nt/')) return false
@@ -498,7 +524,7 @@ function refuseUnauthenticated(res, ctx) {
     lockoutHinted = true
     console.error(
       'Refused an unauthenticated /nt request. This server is configured, so the ' +
-        'configurator requires a login. To reopen it, set "configured": false in ' +
+        'configurator requires an admin login. To reopen it, set "configured": false in ' +
         'etc/nictool.json and restart.',
     )
   }
@@ -506,37 +532,48 @@ function refuseUnauthenticated(res, ctx) {
 }
 
 /**
- * Is the caller carrying a token the API accepts? The server keeps no sessions
- * of its own — only the API knows how a token is signed, when it expires, and
- * whether the session behind it still exists — so GET /session is the arbiter.
+ * The user whose token the caller carries, if the API accepts it. The server
+ * keeps no sessions of its own — only the API knows how a token is signed, when
+ * it expires, and whether the session behind it still exists — so GET /session
+ * is the arbiter.
  *
- * No API to ask means no, which also covers the pre-configuration window when
- * nobody could have a token yet.
+ * No API to ask means no user, which also covers the pre-configuration window
+ * when nobody could have a token yet.
  */
-async function isAuthenticated(req, ctx) {
+async function sessionUser(req, ctx) {
+  return (await askApi('/session', req, ctx))?.user
+}
+
+// Read on each request, as the session holds the user as they logged in, and on
+// mysql without is_admin.
+async function isAdmin({ id }, req, ctx) {
+  if (!Number.isInteger(id)) return false
+  return (await askApi(`/user/${id}`, req, ctx))?.user?.[0]?.is_admin === true
+}
+
+async function askApi(url, req, ctx) {
   const authorization = req.headers?.authorization
-  if (!authorization) return false
+  if (!authorization) return null
+  const headers = { authorization, accept: 'application/json' }
 
   try {
     if (ctx.apiServer) {
       const result = await ctx.apiServer.inject({
         method: 'GET',
-        url: '/session',
-        headers: { authorization, accept: 'application/json' },
+        url,
+        headers,
         remoteAddress: req.socket?.remoteAddress ?? '127.0.0.1',
       })
-      return result.statusCode === 200
+      return result.statusCode === 200 ? JSON.parse(result.payload) : null
     }
     if (ctx.apiRemoteUrl) {
-      const result = await fetch(new URL('/session', ctx.apiRemoteUrl), {
-        headers: { authorization, accept: 'application/json' },
-      })
-      return result.ok
+      const result = await fetch(new URL(url, ctx.apiRemoteUrl), { headers })
+      return result.status === 200 ? await result.json() : null
     }
   } catch (err) {
     console.error(`Auth check failed: ${err.message}`)
   }
-  return false
+  return null
 }
 
 async function serveStatus(
@@ -613,8 +650,8 @@ async function saveConfig(req, res, ctx) {
 
   try {
     // The store connection belongs to the API, not to the server. In remote
-    // mode there is no local API to configure — the operator downloads the
-    // same file from /nt/api-config and drops it in on the API host.
+    // mode there is no local API to configure — the operator downloads that
+    // file from /nt/api-config and drops it in on the API host.
     if (mode !== 'remote') await writeApiConfig(ctx.configDir, submitted.store)
 
     await writeBootstrap(ctx.configDir, config)
@@ -626,6 +663,17 @@ async function saveConfig(req, res, ctx) {
     respond(res, 500, 'application/json', JSON.stringify({ error: err.message }))
   }
 }
+
+const storeSchema = Joi.object({
+  type: Joi.string().valid('json', 'toml', 'directory', 'mysql').required(),
+  path: Joi.when('type', {
+    is: Joi.valid('json', 'toml', 'directory'),
+    then: Joi.string().required(),
+    otherwise: Joi.string().allow('').optional(),
+  }),
+})
+  .unknown(true)
+  .required()
 
 function validateConfig(config) {
   const schema = Joi.object({
@@ -646,16 +694,7 @@ function validateConfig(config) {
       }),
       scheme: Joi.string().valid('http', 'https').optional(),
     }).required(),
-    store: Joi.object({
-      type: Joi.string().valid('json', 'toml', 'directory', 'mysql').required(),
-      path: Joi.when('type', {
-        is: Joi.valid('json', 'toml', 'directory'),
-        then: Joi.string().required(),
-        otherwise: Joi.string().allow('').optional(),
-      }),
-    })
-      .unknown(true)
-      .required(),
+    store: storeSchema,
   }).unknown(true)
 
   const { error } = schema.validate(config, { abortEarly: true })
@@ -839,6 +878,29 @@ async function serveApiConfig(res, ctx) {
     )
   }
 
+  sendApiConfig(res, store)
+}
+
+/**
+ * The same file from the form's current settings. Saving leaves the configurator
+ * and puts it behind a login, so setup has to fetch this first.
+ */
+async function buildApiConfig(req, res) {
+  const fail = (error) => respond(res, 400, 'application/json', JSON.stringify({ error }))
+
+  let body
+  try {
+    body = JSON.parse(await readBody(req))
+  } catch {
+    return fail('Invalid JSON')
+  }
+
+  const { error } = storeSchema.validate(body?.store)
+  if (error) return fail(error.message)
+  sendApiConfig(res, body.store)
+}
+
+function sendApiConfig(res, store) {
   res.writeHead(200, {
     'Content-Type': 'application/json',
     'Content-Disposition': 'attachment; filename="api.json"',
