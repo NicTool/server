@@ -5,6 +5,7 @@ const json = (route, body) =>
 
 function makeStore() {
   return {
+    puts: [],
     user: [
       {
         id: 1,
@@ -63,7 +64,10 @@ async function setupApp(page, store) {
     const rec = store.user.find((u) => u.id === id)
     const method = r.request().method()
     if (rec && method === 'DELETE') rec.deleted = true
-    if (rec && method === 'PUT') rec.deleted = false
+    if (rec && method === 'PUT') {
+      store.puts.push(r.request().postDataJSON())
+      rec.deleted = false
+    }
     return json(r, { user: rec && method !== 'DELETE' ? [rec] : [] })
   })
   await page.route(/\/api\/user(\?|$)/, (r) => {
@@ -119,5 +123,69 @@ test.describe('user table', () => {
       .click()
     await expect(page.locator('#userEditPane')).toBeVisible()
     await expect(page.locator('#userEditUsername')).toHaveValue('alice')
+  })
+
+  test('a non-admin sends the current password with a new one', async ({ page }) => {
+    const store = makeStore()
+    await setupApp(page, store)
+    await openUsersTab(page)
+
+    await page.locator('#userTable tr.user-row .user-edit-btn').nth(1).click()
+    await page.locator('#userEditCurrentPassword').fill('old one')
+    await page.locator('#userEditPassword').fill('new one')
+    await page.locator('#userEditSaveBtn').click()
+    await expect(page.locator('#userEditPane')).toBeHidden()
+    expect(store.puts).toEqual([
+      {
+        username: 'bob',
+        first_name: 'Bob',
+        last_name: 'Jones',
+        email: 'bob@example.com',
+        password: 'new one',
+        current_password: 'old one',
+      },
+    ])
+  })
+
+  test('an admin is not asked for it, and stays an admin on save', async ({ page }) => {
+    const store = makeStore()
+    store.user[0].is_admin = true
+    await setupApp(page, store)
+    await openUsersTab(page)
+
+    await page.locator('#profileMenu .dropdown-toggle').click()
+    await page.locator('#profileMenuItem').click()
+    await expect(page.locator('#userEditPane')).toBeVisible()
+    await expect(page.locator('#userEditCurrentPassword')).toBeHidden()
+    await expect(page.locator('#userEditIsAdmin')).toBeChecked()
+    await page.locator('#userEditSaveBtn').click()
+    await expect(page.locator('#userEditPane')).toBeHidden()
+    expect(store.puts).toHaveLength(1)
+    expect(store.puts[0]).not.toHaveProperty('is_admin')
+  })
+
+  test('shows why the api refused a password', async ({ page }) => {
+    await setupApp(page, makeStore())
+    await page.route(/\/api\/user\/2$/, (r) =>
+      r.fulfill({
+        status: 400,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          statusCode: 400,
+          error: 'Bad Request',
+          message: 'current password is required',
+        }),
+      }),
+    )
+    await openUsersTab(page)
+
+    await page.locator('#userTable tr.user-row .user-edit-btn').nth(1).click()
+    await page.locator('#userEditPassword').fill('new one')
+    const dialog = page.waitForEvent('dialog')
+    page.locator('#userEditSaveBtn').click()
+    const shown = await dialog
+    expect(shown.message()).toBe('current password is required')
+    await shown.accept()
+    await expect(page.locator('#userEditPane')).toBeVisible()
   })
 })

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 - fix(security): /nt/* needs a login once configured
 - feat(web): show nameserver status and failures
+- feat(web): ask non-admins for the current password to change it
+- fix(web): an admin saving their profile stays an admin
 - fix: a failed nameserver no longer stops the others
 - deps: bump to latest
 
