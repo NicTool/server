@@ -4,6 +4,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [0.7.0] - 2026-12-20
+
+- test(e2e): mock /nt/nameservers/status in the zone records spec
+- Limit the configurator to admins, and fix the api.json download (#10)
+- docker: run the server in compose (#8)
+- Require a login for /nt/*, show nameserver status, ask for the current password (#9)
 - fix(security): /nt/* needs an admin login once configured #9 #10
 - feat(web): show nameserver status and failures #9
 - feat(web): ask non-admins for the current password to change it #9
@@ -13,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - deps: bump to latest #9
 
 ### [0.6.0] - 2026-07-30
+
+- lots of nameserver plumbing
 
 ### [0.5.0] - 2026-07-27
 
@@ -45,3 +53,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [0.2.2]: https://github.com/NicTool/server/releases/tag/v0.2.2
 [0.5.0]: https://github.com/NicTool/server/releases/tag/v0.5.0
 [0.6.0]: https://github.com/NicTool/server/releases/tag/v0.6.0
+[0.7.0]: https://github.com/NicTool/server/releases/tag/v0.7.0
