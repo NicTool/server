@@ -5,6 +5,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Unreleased
 
 - feat(web): a new install offers to create the first admin
+- feat(web): edit the permissions of users and groups #12
+- feat(web): edit a group's name and usable nameservers #12
+- feat(web): hide actions the user lacks permission for #12
 
 ### [0.7.0] - 2026-12-20
 

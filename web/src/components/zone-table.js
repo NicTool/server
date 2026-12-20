@@ -45,6 +45,7 @@ export class ZoneTable extends NtTableBase {
     this.includeSubgroups = false
     this._sortBy = 'zone'
     this._entityPath = '/zone'
+    this._permissionType = 'zone'
     this._filtersOpen = readFiltersOpen()
     this._inZones = false
     this._recordsMode = false
@@ -167,13 +168,17 @@ export class ZoneTable extends NtTableBase {
           .value=${live(this._search)}
           @input=${this._onSearchInput}
         />
-        <button
-          type="button"
-          class="btn btn-sm btn-outline-secondary"
-          @click=${() => this._emit('zone-create', {})}
-        >
-          + Create
-        </button>
+        ${
+          this._may('create')
+            ? html`<button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                @click=${() => this._emit('zone-create', {})}
+              >
+                + Create
+              </button>`
+            : nothing
+        }
         <button
           type="button"
           class="btn btn-sm btn-link text-body-secondary text-decoration-none nt-zone-filters-toggle"
@@ -303,31 +308,41 @@ export class ZoneTable extends NtTableBase {
         <td class="text-center text-nowrap">
           ${
             deleted
-              ? html`<button
-                  type="button"
-                  class="btn btn-sm btn-link text-success p-0 zone-restore-btn"
-                  title="Restore zone"
-                  @click=${() => this._restoreRecord(zone)}
-                >
-                  ↩ Restore
-                </button>`
-              : html`<button
+              ? this._may('delete')
+                ? html`<button
                     type="button"
-                    class="btn btn-sm btn-link text-body-secondary p-0 me-2 zone-edit-btn"
-                    title="Edit zone"
-                    @click=${() => this._emit('zone-edit', { zone })}
+                    class="btn btn-sm btn-link text-success p-0 zone-restore-btn"
+                    title="Restore zone"
+                    @click=${() => this._restoreRecord(zone)}
                   >
-                    ✎
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-link text-body-secondary p-0 zone-delete-btn"
-                    title="Delete zone"
-                    ?disabled=${this._deletingId === zone.id}
-                    @click=${() => this._deleteRecord(zone)}
-                  >
-                    🗑
+                    ↩ Restore
                   </button>`
+                : nothing
+              : html`${
+                  this._may('write')
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 me-2 zone-edit-btn"
+                        title="Edit zone"
+                        @click=${() => this._emit('zone-edit', { zone })}
+                      >
+                        ✎
+                      </button>`
+                    : nothing
+                }
+                ${
+                  this._may('delete')
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 zone-delete-btn"
+                        title="Delete zone"
+                        ?disabled=${this._deletingId === zone.id}
+                        @click=${() => this._deleteRecord(zone)}
+                      >
+                        🗑
+                      </button>`
+                    : nothing
+                }`
           }
         </td>
       </tr>

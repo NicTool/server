@@ -6,7 +6,8 @@ import { LitElement, html, nothing } from 'lit'
  * Left-side collapsible group navigator. Lazily loads the group tree, auto-
  * expands the branch to the current group, and lets you jump to any group in a
  * single click. Collapsed, it shows just the selected group's name. Emits
- * `group-select` ({ id, name }) when a group is chosen.
+ * `group-select` ({ id, name }) when a group is chosen, and `group-edit` ({ id })
+ * from the edit button, which the root never has: nobody can edit their own group.
  *
  * The API doesn't report whether a group has children, so we do a one-level
  * lookahead (fetch each child's children) to draw accurate expand carets — the
@@ -17,6 +18,7 @@ export class GroupNav extends LitElement {
     rootGid: { attribute: false },
     currentGid: { attribute: false },
     token: { attribute: false },
+    canEdit: { attribute: false },
     apiBase: { attribute: 'api-base' },
     _collapsed: { state: true },
     _ready: { state: true },
@@ -45,6 +47,7 @@ export class GroupNav extends LitElement {
     this.rootGid = null
     this.currentGid = null
     this.token = null
+    this.canEdit = false
     this.apiBase = '/api'
     this._collapsed = false
     this._ready = false
@@ -96,6 +99,13 @@ export class GroupNav extends LitElement {
       children: existing?.children ?? null,
       expanded: existing?.expanded ?? false,
     })
+  }
+
+  /** Public: refetch one group (the app calls this after an edit). */
+  async refreshGroup(gid) {
+    const g = await this._group(gid)
+    if (g) this._storeNode(g)
+    this._bump()
   }
 
   async _loadChildren(gid) {
@@ -169,6 +179,12 @@ export class GroupNav extends LitElement {
         bubbles: true,
         composed: true,
       }),
+    )
+  }
+
+  _emitEdit(id) {
+    this.dispatchEvent(
+      new CustomEvent('group-edit', { detail: { id }, bubbles: true, composed: true }),
     )
   }
 
@@ -257,6 +273,18 @@ export class GroupNav extends LitElement {
             }}
             >${node.name}</a
           >
+          ${
+            this.canEdit && depth > 0
+              ? html`<button
+                  type="button"
+                  class="btn btn-sm btn-link p-0 ms-1 text-body-secondary nt-group-edit-btn"
+                  title=${`Edit group ${node.name}`}
+                  @click=${() => this._emitEdit(node.id)}
+                >
+                  ✎
+                </button>`
+              : nothing
+          }
           ${
             showCaret
               ? html`<button

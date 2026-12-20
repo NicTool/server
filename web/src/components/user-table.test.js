@@ -154,3 +154,47 @@ test('row click and edit button emit user-edit; create emits user-create', async
   el.querySelector('button.btn-outline-secondary').click()
   assert.equal(creates.length, 1)
 })
+
+const buttons = (el) =>
+  [...el.querySelectorAll('tbody tr.user-row')].map((row) =>
+    ['edit', 'delete', 'restore'].filter((b) => row.querySelector(`.user-${b}-btn`)),
+  )
+
+test('offers only the actions the user may take', async () => {
+  stubFetch({ user: [user(1, 'alice'), user(2, 'old', { deleted: true })] })
+  const el = await mount()
+  const show = async (permissions) => {
+    el.permissions = permissions
+    await el.updateComplete
+    return buttons(el)
+  }
+  const create = () => el.querySelector('button.btn-outline-secondary')
+
+  assert.deepEqual(await show({}), [[]])
+  assert.equal(create(), null)
+  assert.deepEqual(await show({ user_write: true }), [['edit']])
+  assert.deepEqual(await show({ user_delete: true, user_create: true }), [['delete']])
+  assert.ok(create())
+
+  const edits = []
+  el.addEventListener('user-edit', (e) => edits.push(e.detail))
+  el.querySelector('tbody tr.user-row td').click()
+  assert.equal(edits.length, 0)
+
+  el._showDeleted = true
+  await el._load()
+  assert.deepEqual(await show({ user_write: true }), [[]])
+  assert.deepEqual(await show({ user_delete: true }), [['restore']])
+})
+
+test('your own row needs self_write to edit and has no delete', async () => {
+  stubFetch({ user: [user(1, 'alice'), user(2, 'bob')] })
+  const el = await mount()
+  el.selfId = 1
+  el.permissions = { user_write: true, user_delete: true }
+  await el.updateComplete
+  assert.deepEqual(buttons(el), [[], ['edit', 'delete']])
+  el.permissions = { self_write: true }
+  await el.updateComplete
+  assert.deepEqual(buttons(el), [['edit'], []])
+})

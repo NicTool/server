@@ -20,18 +20,29 @@ import {
   transportsFor,
   validate,
 } from './lib/ns-form.js'
+import {
+  describe,
+  flatten,
+  groupPermissionPayload,
+  may,
+  refusedFields,
+  userPermissionPayload,
+} from './lib/permissions.js'
 import { parseHumanTime, secondsToHuman } from './lib/time.js'
 import { normalizeOwnerForZone } from './lib/zone-name.js'
 import './components/zone-records.js'
 import './components/zone-table.js'
 import './components/group-nav.js'
 import './components/ns-table.js'
+import './components/permission-grid.js'
 import './components/user-table.js'
 
 const API_URI = '/api'
 const CONFIRM_DELETES_COOKIE = 'nt-confirm-deletes'
 let activeZoneRecordContext
 let currentUser = null
+// What the logged-in user may do, or null when it couldn't be read.
+let held = null
 
 function isConfirmDeletesEnabled() {
   // Default ON (confirm) when no cookie set; cookie "0" means skip confirms
@@ -117,7 +128,8 @@ function setZoneRecordModalMode(mode) {
   if (title)
     title.textContent =
       mode === 'create' ? 'Create Resource Record' : 'Edit Resource Record'
-  if (deleteButton) deleteButton.style.display = mode === 'create' ? 'none' : ''
+  const canDelete = mode !== 'create' && may(held, 'zonerecord_delete')
+  if (deleteButton) deleteButton.style.display = canDelete ? '' : 'none'
   if (saveButton) saveButton.textContent = mode === 'create' ? 'Create' : 'Save'
 }
 
@@ -192,6 +204,7 @@ function onLoad() {
   initNsTable()
   initUserControls()
   initUserTable()
+  initPermissionControls()
 
   if (!Cookie.get('nt-token')) {
     console.log(`Cookie/token not found`)
@@ -243,6 +256,7 @@ function initGroupNav() {
     if (id === currentGroupId) return
     switchGroup(id, name)
   })
+  groupNav.addEventListener('group-edit', (event) => openGroupPane(event.detail.id))
 }
 
 // The navbar lives outside #loggedInMain, so it has to be toggled explicitly —
@@ -253,7 +267,7 @@ function setNavVisible(visible) {
   }
 }
 
-function onLoggedIn(response) {
+async function onLoggedIn(response) {
   document.getElementById('login_div').style.display = 'none'
   document.getElementById('loggedInMain').style.display = 'block'
   document.getElementById('loggedInMain').classList.add('show')
@@ -283,6 +297,8 @@ function onLoggedIn(response) {
     })
     .catch(() => {})
 
+  // first, so no table flashes buttons this user can't use
+  await refreshCurrentUser()
   showNameservers()
   showZones()
   showUsers()
@@ -771,7 +787,7 @@ function initUserTable() {
   const el = document.getElementById('userTable')
   if (!el || el.dataset.initialized === 'true') return
   el.dataset.initialized = 'true'
-  el.addEventListener('user-create', () => openUserPane(null))
+  el.addEventListener('user-create', () => editUser(null))
   el.addEventListener('user-edit', (event) => editUser(event.detail.user))
 }
 
@@ -779,22 +795,47 @@ let activeUserContext = null
 
 // The session holds the user as they logged in, and on mysql without is_admin.
 async function refreshCurrentUser() {
-  const url = `${API_URI}/user/${currentUser.id}`
+  const user = await fetchUser(currentUser.id)
+  if (user) currentUser = { ...currentUser, ...user }
+  held = user ? flatten(user.permissions) : null
+
+  for (const id of ['zoneTable', 'nsTable', 'userTable', 'zoneRecordsComponent']) {
+    const el = document.getElementById(id)
+    if (el) el.permissions = held
+  }
+  const userTable = document.getElementById('userTable')
+  if (userTable) userTable.selfId = currentUser.id
+  const groupNav = document.getElementById('groupNav')
+  if (groupNav) groupNav.canEdit = may(held, 'group_write')
+}
+
+async function fetchUser(id) {
+  const url = `${API_URI}/user/${id}`
   const response = await ajax({ method: 'GET', url }).catch(() => null)
-  if (response?.user?.[0]) currentUser = { ...currentUser, ...response.user[0] }
+  return response?.user?.[0]
+}
+
+async function fetchGroup(id) {
+  const url = `${API_URI}/group/${id}`
+  const response = await ajax({ method: 'GET', url }).catch(() => null)
+  return [response?.group].flat()[0]
 }
 
 async function openProfile() {
   await refreshCurrentUser()
-  openUserPane(currentUser)
+  openUserPane(currentUser, await fetchGroup(rootGroupId))
 }
 
 async function editUser(user) {
-  await refreshCurrentUser()
-  openUserPane(user)
+  const [fresh, group] = await Promise.all([
+    user ? fetchUser(user.id) : null,
+    fetchGroup(currentGroupId),
+    refreshCurrentUser(),
+  ])
+  openUserPane(fresh ?? user, group)
 }
 
-function openUserPane(user) {
+function openUserPane(user, group) {
   activeUserContext = user ? { mode: 'edit', user } : { mode: 'create' }
   const isCreate = !user
   document.getElementById('userEditPaneLabel').textContent = isCreate
@@ -811,7 +852,181 @@ function openUserPane(user) {
     .classList.toggle('d-none', isCreate || currentUser?.is_admin === true)
   document.getElementById('userEditIsAdmin').checked = user?.is_admin ?? false
   document.getElementById('userEditSaveBtn').textContent = isCreate ? 'Create' : 'Save'
+
+  const self = user?.id === currentUser?.id
+  const editable = !self || may(held, 'self_write')
+  for (const input of document.querySelectorAll('#userEditPane .form-floating input')) {
+    input.disabled = !editable
+  }
+  document.getElementById('userEditIsAdmin').disabled = currentUser?.is_admin !== true
+  const saveBtn = document.getElementById('userEditSaveBtn')
+  saveBtn.disabled = false
+  saveBtn.classList.toggle('d-none', !editable)
+  showUserPermissions(user, group, self)
   bootstrap.Modal.getOrCreateInstance(document.getElementById('userEditPane')).show()
+}
+
+let userPermissions = null
+
+function showUserPermissions(user, group, readonly) {
+  const section = document.getElementById('userEditPermissionsGroup')
+  section.classList.toggle('d-none', !group)
+  userPermissions = null
+  if (!group) return
+
+  const fromGroup = flatten(group.permissions)
+  const inherit = user?.inherit_group_permissions !== false
+  const was = user && {
+    inherit,
+    permissions: inherit ? fromGroup : flatten(user.permissions),
+  }
+  userPermissions = {
+    fromGroup,
+    was,
+    now: { inherit, permissions: was?.permissions ?? fromGroup },
+    readonly,
+  }
+  renderUserPermissions()
+}
+
+function refusedByUser() {
+  if (!userPermissions) return []
+  const { was, now } = userPermissions
+  return refusedFields(was?.permissions ?? flatten(), now.permissions, held)
+}
+
+function renderUserPermissions() {
+  const { now, readonly } = userPermissions
+  const inherit = document.getElementById('userEditInherit')
+  inherit.checked = now.inherit
+  inherit.disabled = readonly
+
+  const grid = document.getElementById('userEditPermissions')
+  grid.value = now.permissions
+  grid.held = held
+  grid.readonly = readonly || now.inherit
+
+  const refused = refusedByUser()
+  const warning = document.getElementById('userEditRefused')
+  warning.classList.toggle('d-none', refused.length === 0)
+  warning.textContent = `This changes permissions you don't have: ${refused.map(describe).join(', ')}.`
+  document.getElementById('userEditSaveBtn').disabled = refused.length > 0
+}
+
+let activeGroup = null
+
+async function openGroupPane(id) {
+  await refreshCurrentUser()
+  const [group, listed] = await Promise.all([
+    fetchGroup(id),
+    ajax({ method: 'GET', url: `${API_URI}/nameserver` }).catch(() => null),
+  ])
+  if (!group) {
+    alert("Couldn't load that group.")
+    return
+  }
+
+  const permissions = flatten(group.permissions)
+  const usable = (group.permissions?.nameserver?.usable ?? []).map(Number)
+  activeGroup = { id, name: group.name, permissions, usable }
+
+  document.getElementById('groupEditErrors').classList.add('d-none')
+  document.getElementById('groupEditName').value = group.name
+  const grid = document.getElementById('groupEditPermissions')
+  grid.value = permissions
+  grid.held = held
+  renderUsableNameservers(listed?.nameserver, usable)
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('groupEditPane')).show()
+}
+
+function renderUsableNameservers(nameservers, usable) {
+  const list = document.getElementById('groupEditNameservers')
+  if (!nameservers) {
+    list.textContent = "Couldn't load the nameservers."
+    return
+  }
+
+  const unseen = usable.filter((id) => !nameservers.some((ns) => ns.id === id))
+  const choices = [
+    ...nameservers.toSorted((a, b) => a.name.localeCompare(b.name)),
+    ...unseen.map((id) => ({ id, name: `#${id} (not visible to you)` })),
+  ]
+  if (choices.length === 0) list.textContent = 'No nameservers.'
+  else {
+    list.replaceChildren(
+      ...choices.map((ns) => usableCheckbox(ns, usable.includes(ns.id))),
+    )
+  }
+}
+
+function usableCheckbox(ns, checked) {
+  const label = document.createElement('label')
+  label.className = 'form-check'
+  const input = document.createElement('input')
+  Object.assign(input, { type: 'checkbox', className: 'form-check-input', checked })
+  input.dataset.nsId = ns.id
+  label.append(input, ns.name)
+  return label
+}
+
+function groupPayload() {
+  const grid = document.getElementById('groupEditPermissions')
+  const payload = groupPermissionPayload(activeGroup.permissions, grid.value)
+  const name = document.getElementById('groupEditName').value.trim()
+  if (name !== activeGroup.name) payload.name = name
+
+  const boxes = [...document.querySelectorAll('#groupEditNameservers input')]
+  const usable = boxes.filter((box) => box.checked).map((box) => Number(box.dataset.nsId))
+  const same =
+    usable.length === activeGroup.usable.length &&
+    usable.every((id) => activeGroup.usable.includes(id))
+  if (boxes.length > 0 && !same) payload.usable_ns = usable
+  return payload
+}
+
+async function saveGroup() {
+  const errors = document.getElementById('groupEditErrors')
+  const saveBtn = document.getElementById('groupEditSaveBtn')
+  const { id } = activeGroup
+  saveBtn.disabled = true
+  try {
+    const url = `${API_URI}/group/${id}`
+    const response = await ajax({ method: 'PUT', url, payload: groupPayload() })
+    if (!response || response.error) {
+      errors.textContent = response?.message ?? 'Save failed.'
+      errors.classList.remove('d-none')
+      return
+    }
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('groupEditPane')).hide()
+    document.getElementById('groupNav')?.refreshGroup(id)
+    showUsers()
+  } catch (err) {
+    console.error('Group save failed:', err)
+    errors.textContent = 'Save failed due to a network error.'
+    errors.classList.remove('d-none')
+  } finally {
+    saveBtn.disabled = false
+  }
+}
+
+function initPermissionControls() {
+  const inherit = document.getElementById('userEditInherit')
+  if (!inherit || inherit.dataset.initialized === 'true') return
+  inherit.dataset.initialized = 'true'
+
+  inherit.addEventListener('change', () => {
+    const { now, fromGroup } = userPermissions
+    now.inherit = inherit.checked
+    if (now.inherit) now.permissions = fromGroup
+    renderUserPermissions()
+  })
+  document
+    .getElementById('userEditPermissions')
+    .addEventListener('permissions-change', (event) => {
+      userPermissions.now.permissions = event.detail.value
+      renderUserPermissions()
+    })
+  document.getElementById('groupEditSaveBtn').addEventListener('click', saveGroup)
 }
 
 function initUserControls() {
@@ -872,6 +1087,10 @@ function initUserControls() {
       if (password) {
         payload.password = password
         if (currentPassword) payload.current_password = currentPassword
+      }
+      if (userPermissions && !userPermissions.readonly) {
+        const { was, now } = userPermissions
+        Object.assign(payload, userPermissionPayload(was, now))
       }
       if (ctx.mode === 'create') payload.gid = currentGroupId
 

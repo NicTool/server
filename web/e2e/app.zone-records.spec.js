@@ -70,6 +70,10 @@ async function setupApp(page_, store) {
   )
   await page_.route(/\/api\/nameserver/, (r) => json(r, { nameserver: [] }))
   await page_.route(/\/api\/user(\?|$)/, (r) => json(r, { user: [] }))
+  await page_.route(/\/api\/user\/1$/, (r) => {
+    const all = { create: true, write: true, delete: true }
+    return json(r, { user: [{ id: 1, permissions: { zone: all, zonerecord: all } }] })
+  })
   await page_.route(/\/api\/zone\?/, (r) =>
     json(r, { zone: [ZONE], meta: { pagination: { total: 1, filtered: 1 } } }),
   )
