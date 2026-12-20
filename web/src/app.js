@@ -270,8 +270,12 @@ function onLoggedIn(response) {
     groupNav.currentGid = currentGroupId
   }
 
-  fetch('/nt/config')
-    .then((r) => r.json())
+  // Bearer, not bare: on a configured server the configurator routes are closed
+  // to anyone without a session.
+  fetch('/nt/config', {
+    headers: { Authorization: `Bearer ${Cookie.get('nt-token')}` },
+  })
+    .then((r) => (r.ok ? r.json() : {}))
     .then((cfg) => {
       if (cfg?.zone) zoneDefaults = { ...zoneDefaults, ...cfg.zone }
       // Which store decides whether interval 0 is a working configuration.
@@ -715,10 +719,27 @@ function initUserTable() {
   if (!el || el.dataset.initialized === 'true') return
   el.dataset.initialized = 'true'
   el.addEventListener('user-create', () => openUserPane(null))
-  el.addEventListener('user-edit', (event) => openUserPane(event.detail.user))
+  el.addEventListener('user-edit', (event) => editUser(event.detail.user))
 }
 
 let activeUserContext = null
+
+// The session holds the user as they logged in, and on mysql without is_admin.
+async function refreshCurrentUser() {
+  const url = `${API_URI}/user/${currentUser.id}`
+  const response = await ajax({ method: 'GET', url }).catch(() => null)
+  if (response?.user?.[0]) currentUser = { ...currentUser, ...response.user[0] }
+}
+
+async function openProfile() {
+  await refreshCurrentUser()
+  openUserPane(currentUser)
+}
+
+async function editUser(user) {
+  await refreshCurrentUser()
+  openUserPane(user)
+}
 
 function openUserPane(user) {
   activeUserContext = user ? { mode: 'edit', user } : { mode: 'create' }
@@ -731,6 +752,10 @@ function openUserPane(user) {
   document.getElementById('userEditLastName').value = user?.last_name ?? ''
   document.getElementById('userEditEmail').value = user?.email ?? ''
   document.getElementById('userEditPassword').value = ''
+  document.getElementById('userEditCurrentPassword').value = ''
+  document
+    .getElementById('userEditCurrentPasswordGroup')
+    .classList.toggle('d-none', isCreate || currentUser?.is_admin === true)
   document.getElementById('userEditIsAdmin').checked = user?.is_admin ?? false
   document.getElementById('userEditSaveBtn').textContent = isCreate ? 'Create' : 'Save'
   bootstrap.Modal.getOrCreateInstance(document.getElementById('userEditPane')).show()
@@ -780,10 +805,9 @@ function initUserControls() {
         return
       }
 
-      const payload = {
-        username,
-        is_admin: document.getElementById('userEditIsAdmin').checked,
-      }
+      const payload = { username }
+      const isAdmin = document.getElementById('userEditIsAdmin').checked
+      if (isAdmin !== (ctx.user?.is_admin ?? false)) payload.is_admin = isAdmin
       const firstName = document.getElementById('userEditFirstName').value.trim()
       const lastName = document.getElementById('userEditLastName').value.trim()
       const email = document.getElementById('userEditEmail').value.trim()
@@ -791,7 +815,11 @@ function initUserControls() {
       if (firstName) payload.first_name = firstName
       if (lastName) payload.last_name = lastName
       if (email) payload.email = email
-      if (password) payload.password = password
+      const currentPassword = document.getElementById('userEditCurrentPassword').value
+      if (password) {
+        payload.password = password
+        if (currentPassword) payload.current_password = currentPassword
+      }
       if (ctx.mode === 'create') payload.gid = currentGroupId
 
       const method = ctx.mode === 'create' ? 'POST' : 'PUT'
@@ -1419,7 +1447,7 @@ document.getElementById('logout_button').addEventListener('click', (event) => {
 })
 document.getElementById('profileMenuItem').addEventListener('click', (event) => {
   event.preventDefault()
-  if (currentUser) openUserPane(currentUser)
+  if (currentUser) openProfile()
 })
 
 onLoad()

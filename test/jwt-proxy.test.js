@@ -55,7 +55,7 @@ try {
 }
 const skip = tls ? false : 'openssl not available to generate a test cert'
 
-let server, base, token, login, gid
+let server, base, token, login, gid, unconfigured, unconfiguredBase
 
 before(async () => {
   if (skip) return
@@ -92,10 +92,22 @@ before(async () => {
     apiServer,
   })
   base = `https://127.0.0.1:${server.address().port}`
+
+  // A second server standing where a fresh install stands: nothing configured,
+  // no API, nobody who could hold a token.
+  unconfigured = await startServer({
+    configDir: tmp,
+    tls,
+    host: '127.0.0.1',
+    port: 0,
+    nicConfig: null,
+  })
+  unconfiguredBase = `https://127.0.0.1:${unconfigured.address().port}`
 })
 
 after(async () => {
   if (server) await new Promise((r) => server.close(r))
+  if (unconfigured) await new Promise((r) => unconfigured.close(r))
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
@@ -139,6 +151,89 @@ test('the proxy enforces auth (no token -> 401)', { skip }, async () => {
   })
   assert.equal(res.status, 401)
 })
+
+// The dependency order: setup writes the config that auth depends on, so the
+// configurator has to answer a stranger — until there is somebody to log in as.
+test('an unconfigured server leaves the configurator open', { skip }, async () => {
+  for (const ep of ['/nt/config', '/nt/service', '/nt/status']) {
+    const res = await fetch(`${unconfiguredBase}${ep}`, {
+      headers: { Accept: 'application/json' },
+    })
+    assert.equal(res.status, 200, `${ep} must answer during setup, got ${res.status}`)
+  }
+})
+
+test('a configured server closes the configurator to strangers', { skip }, async () => {
+  for (const [ep, method] of [
+    ['/nt/config', 'GET'],
+    ['/nt/config', 'POST'],
+    ['/nt/api-config', 'GET'],
+    ['/nt/check-path?path=/tmp', 'GET'],
+    ['/nt/check-dsn?dsn=mysql://x/y', 'GET'],
+    ['/nt/detect-schema?dsn=mysql://x/y', 'GET'],
+    ['/nt/init-schema', 'POST'],
+    ['/nt/service', 'POST'],
+  ]) {
+    const res = await fetch(`${base}${ep}`, {
+      method,
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: method === 'POST' ? '{}' : undefined,
+    })
+    assert.equal(res.status, 401, `${method} ${ep} should be 401, got ${res.status}`)
+  }
+
+  const authed = await fetch(`${base}/nt/config`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+  })
+  assert.equal(authed.status, 200, 'a logged-in operator still reaches it')
+})
+
+// The save flips `configured` and the page then polls this to learn whether the
+// API came up. Gating it would fail every first-run install at the last step.
+test('GET /nt/service stays open so setup can finish', { skip }, async () => {
+  const res = await fetch(`${base}/nt/service`, {
+    headers: { Accept: 'application/json' },
+  })
+  assert.equal(res.status, 200)
+  const body = await res.json()
+  assert.equal(typeof body.api?.running, 'boolean')
+})
+
+// Nameserver state names hosts, ports and the paths in a failure message. The
+// server has no sessions of its own, so it asks the API to judge the token.
+test('/nt/nameservers/status is gated on the same token', { skip }, async () => {
+  const anonymous = await fetch(`${base}/nt/nameservers/status`, {
+    headers: { Accept: 'application/json' },
+  })
+  assert.equal(anonymous.status, 401)
+
+  const forged = await fetch(`${base}/nt/nameservers/status`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}x` },
+  })
+  assert.equal(forged.status, 401, 'a tampered token is not enough')
+
+  const authed = await fetch(`${base}/nt/nameservers/status`, {
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+  })
+  assert.equal(authed.status, 200)
+  const body = await authed.json()
+  assert.deepEqual(body, { nameservers: [], failures: [] })
+})
+
+test(
+  '/nt/status withholds nameserver detail from anonymous callers',
+  { skip },
+  async () => {
+    const res = await fetch(`${base}/nt/status`, {
+      headers: { Accept: 'application/json' },
+    })
+    assert.equal(res.status, 200, 'still answers, so a probe can see it is up')
+    const body = await res.json()
+    assert.deepEqual(body.nameservers, [])
+    assert.deepEqual(body.failures, [])
+    assert.deepEqual(body.counts, { nameservers: 0, failures: 0 })
+  },
+)
 
 test(
   'static assets revalidate so a rebuilt bundle is never stale',

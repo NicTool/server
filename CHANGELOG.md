@@ -4,6 +4,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- fix(security): /nt/* needs a login once configured #9
+- feat(web): show nameserver status and failures #9
+- feat(web): ask non-admins for the current password to change it #9
+- fix(web): an admin saving their profile stays an admin #9
+- fix: a failed nameserver no longer stops the others #9
+- deps: bump to latest #9
+
 ### [0.6.0] - 2026-07-30
 
 ### [0.5.0] - 2026-07-27

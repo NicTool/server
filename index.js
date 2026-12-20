@@ -118,6 +118,9 @@ async function handleRequest(req, res, ctx) {
       return await serveFile(res, page)
     }
 
+    if (needsAuth(url, method, ctx) && !(await isAuthenticated(req, ctx)))
+      return refuseUnauthenticated(res, ctx)
+
     if (url === '/nt/config' && method === 'GET') return await serveConfig(res, ctx)
     if (url === '/nt/config' && method === 'POST') return await saveConfig(req, res, ctx)
     if (url?.startsWith('/nt/check-path') && method === 'GET')
@@ -132,7 +135,8 @@ async function handleRequest(req, res, ctx) {
     if (url === '/nt/service' && method === 'GET') return serveService(res, ctx)
     if (url === '/nt/service' && method === 'POST')
       return await controlService(req, res, ctx)
-    if (url === '/nt/status' && method === 'GET') return await serveStatus(res, ctx)
+    if (url === '/nt/status' && method === 'GET')
+      return await serveStatus(res, ctx, await isAuthenticated(req, ctx))
     if (url === '/nt/nameservers/status' && method === 'GET')
       return serveNameserversStatus(res, ctx)
 
@@ -452,25 +456,127 @@ async function checkDsn(req, res) {
   }
 }
 
-async function serveStatus(res, { bootstrapFile, nicConfig, apiServer, supervisor }) {
+/**
+ * The configurator writes the config that auth itself depends on, so it cannot
+ * demand a token: on a fresh install there is no account to get one with, and
+ * gating it would leave the operator unable to set NicTool up at all. The flip
+ * side is that these same routes rewrite the store, initialize a schema, hand
+ * out api.json and stop services — so they close the moment the site is
+ * configured and somebody could log in.
+ *
+ * Two read-only exceptions stay open either way:
+ *   GET /nt/status   a liveness probe; its nameserver detail is withheld
+ *                    unless authenticated
+ *   GET /nt/service  the first-run handoff polls this immediately after the
+ *                    save that flips `configured`, so gating it would break
+ *                    setup at its last step. The store URI it reports already
+ *                    redacts the password.
+ *
+ * /nt/nameservers/* is never part of setup, so it always requires a token.
+ *
+ * Locked out because the API will not start? The bootstrap file is the switch:
+ * set `configured: false` in etc/nictool.json (or move it aside) and restart.
+ * Recovery is via the disk — the same access whoever installed this already had.
+ */
+function needsAuth(url, method, ctx) {
+  if (!url?.startsWith('/nt/')) return false
+  if (url.startsWith('/nt/nameservers/')) return true
+  if (method === 'GET' && (url === '/nt/status' || url === '/nt/service')) return false
+  return ctx.nicConfig?.configured === true
+}
+
+let lockoutHinted = false
+
+function refuseUnauthenticated(res, ctx) {
+  if (!lockoutHinted && ctx.nicConfig?.configured === true) {
+    lockoutHinted = true
+    console.error(
+      'Refused an unauthenticated /nt request. This server is configured, so the ' +
+        'configurator requires a login. To reopen it, set "configured": false in ' +
+        'etc/nictool.json and restart.',
+    )
+  }
+  respond(res, 401, 'application/json', JSON.stringify({ error: 'Unauthorized' }))
+}
+
+/**
+ * Is the caller carrying a token the API accepts? The server keeps no sessions
+ * of its own — only the API knows how a token is signed, when it expires, and
+ * whether the session behind it still exists — so GET /session is the arbiter.
+ *
+ * No API to ask means no, which also covers the pre-configuration window when
+ * nobody could have a token yet.
+ */
+async function isAuthenticated(req, ctx) {
+  const authorization = req.headers?.authorization
+  if (!authorization) return false
+
+  try {
+    if (ctx.apiServer) {
+      const result = await ctx.apiServer.inject({
+        method: 'GET',
+        url: '/session',
+        headers: { authorization, accept: 'application/json' },
+        remoteAddress: req.socket?.remoteAddress ?? '127.0.0.1',
+      })
+      return result.statusCode === 200
+    }
+    if (ctx.apiRemoteUrl) {
+      const result = await fetch(new URL('/session', ctx.apiRemoteUrl), {
+        headers: { authorization, accept: 'application/json' },
+      })
+      return result.ok
+    }
+  } catch (err) {
+    console.error(`Auth check failed: ${err.message}`)
+  }
+  return false
+}
+
+async function serveStatus(
+  res,
+  { bootstrapFile, nicConfig, apiServer, supervisor },
+  authed = false,
+) {
   const configured = await fileExists(bootstrapFile)
   const api = { running: apiServer != null }
-  const nameservers = supervisor?.status?.() ?? []
+  const running = supervisor?.status?.() ?? []
+  const failed = supervisor?.failures ?? []
+  // Where a nameserver listens, and the paths a failure message quotes, are the
+  // same detail /nt/nameservers/status is gated on. A probe still gets to see
+  // that something is wrong without being told what.
+  const counts = { nameservers: running.length, failures: failed.length }
   respond(
     res,
     200,
     'application/json',
     JSON.stringify(
-      { configured, bootstrapFile, config: nicConfig, api, nameservers },
+      {
+        configured,
+        bootstrapFile,
+        config: nicConfig,
+        api,
+        counts,
+        nameservers: authed ? running : [],
+        failures: authed ? failed : [],
+      },
       null,
       2,
     ),
   )
 }
 
+// `nameservers` covers only the ones that are running: one that failed to start
+// has no status of its own, so it reaches the UI through `failures` or not at all.
 function serveNameserversStatus(res, { supervisor }) {
   const nameservers = supervisor?.status?.() ?? []
-  respond(res, 200, 'application/json', JSON.stringify({ nameservers }, null, 2))
+  const failures = supervisor?.failures ?? []
+  respond(
+    res,
+    200,
+    'application/json',
+    JSON.stringify({ nameservers, failures }, null, 2),
+  )
 }
 
 async function saveConfig(req, res, ctx) {
