@@ -11,6 +11,7 @@ import assert from 'node:assert/strict'
 import { test, before, after } from 'node:test'
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -56,6 +57,9 @@ try {
 const skip = tls ? false : 'openssl not available to generate a test cert'
 
 let server, base, token, login, gid, unconfigured, unconfiguredBase
+let User, admin, remote, remoteBase, apiListener
+
+const dbPassword = 'not-for-everyone'
 
 before(async () => {
   if (skip) return
@@ -66,13 +70,15 @@ before(async () => {
   process.chdir(apiDir) // the API loads config from ./conf.d relative to cwd
 
   const { default: Group } = await import('@nictool/api/lib/group/index.js')
-  const { default: User } = await import('@nictool/api/lib/user/index.js')
+  User = (await import('@nictool/api/lib/user/index.js')).default
   const groupCase = JSON.parse(
     fs.readFileSync(path.join(apiDir, 'routes/test/group.json')),
   )
   const userCase = JSON.parse(fs.readFileSync(path.join(apiDir, 'routes/test/user.json')))
   await Group.create(groupCase)
   await User.create(userCase)
+  admin = { ...userCase, id: userCase.id + 1, username: 'nt-admin', is_admin: true }
+  await User.create(admin)
   gid = groupCase.id
   login = {
     username: `${userCase.username}@${groupCase.name}`,
@@ -81,6 +87,12 @@ before(async () => {
 
   const { init: initAPI } = await import('@nictool/api/routes/index.js')
   const apiServer = await initAPI()
+
+  fs.mkdirSync(path.join(tmp, 'etc'), { recursive: true })
+  fs.writeFileSync(
+    path.join(tmp, 'etc', 'api.json'),
+    JSON.stringify({ store: { type: 'mysql', user: 'nt', password: dbPassword } }),
+  )
 
   const { startServer } = await import(new URL('../index.js', import.meta.url))
   server = await startServer({
@@ -92,6 +104,24 @@ before(async () => {
     apiServer,
   })
   base = `https://127.0.0.1:${server.address().port}`
+
+  // A third reaches the same API by URL, as tcp and remote modes do.
+  apiListener = http.createServer(async (req, res) => {
+    const { method, url, headers } = req
+    const result = await apiServer.inject({ method, url, headers })
+    res.writeHead(result.statusCode, { 'Content-Type': 'application/json' })
+    res.end(result.payload)
+  })
+  await new Promise((resolve) => apiListener.listen(0, '127.0.0.1', resolve))
+  remote = await startServer({
+    configDir: tmp,
+    tls,
+    host: '127.0.0.1',
+    port: 0,
+    nicConfig: { configured: true, api: { mode: 'tcp' }, zone: { ttl: 4242 } },
+    apiRemoteUrl: `http://127.0.0.1:${apiListener.address().port}`,
+  })
+  remoteBase = `https://127.0.0.1:${remote.address().port}`
 
   // A second server standing where a fresh install stands: nothing configured,
   // no API, nobody who could hold a token.
@@ -108,6 +138,8 @@ before(async () => {
 after(async () => {
   if (server) await new Promise((r) => server.close(r))
   if (unconfigured) await new Promise((r) => unconfigured.close(r))
+  if (remote) await new Promise((r) => remote.close(r))
+  if (apiListener) await new Promise((r) => apiListener.close(r))
   fs.rmSync(tmp, { recursive: true, force: true })
 })
 
@@ -163,30 +195,77 @@ test('an unconfigured server leaves the configurator open', { skip }, async () =
   }
 })
 
+const configuratorRoutes = [
+  ['/nt/config', 'POST'],
+  ['/nt/config?x', 'GET'],
+  ['/nt/api-config', 'GET'],
+  ['/nt/check-path?path=/tmp', 'GET'],
+  ['/nt/check-dsn?dsn=mysql://x/y', 'GET'],
+  ['/nt/detect-schema?dsn=mysql://x/y', 'GET'],
+  ['/nt/init-schema', 'POST'],
+  ['/nt/service', 'POST'],
+]
+
+function ntRequest(origin, ep, method = 'GET', bearer) {
+  return fetch(`${origin}${ep}`, {
+    method,
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+    },
+    body: method === 'POST' ? '{}' : undefined,
+  })
+}
+
 test('a configured server closes the configurator to strangers', { skip }, async () => {
-  for (const [ep, method] of [
-    ['/nt/config', 'GET'],
-    ['/nt/config', 'POST'],
-    ['/nt/api-config', 'GET'],
-    ['/nt/check-path?path=/tmp', 'GET'],
-    ['/nt/check-dsn?dsn=mysql://x/y', 'GET'],
-    ['/nt/detect-schema?dsn=mysql://x/y', 'GET'],
-    ['/nt/init-schema', 'POST'],
-    ['/nt/service', 'POST'],
-  ]) {
-    const res = await fetch(`${base}${ep}`, {
-      method,
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-      body: method === 'POST' ? '{}' : undefined,
-    })
+  for (const [ep, method] of [['/nt/config', 'GET'], ...configuratorRoutes]) {
+    const res = await ntRequest(base, ep, method)
     assert.equal(res.status, 401, `${method} ${ep} should be 401, got ${res.status}`)
   }
-
-  const authed = await fetch(`${base}/nt/config`, {
-    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-  })
-  assert.equal(authed.status, 200, 'a logged-in operator still reaches it')
 })
+
+test('a configured server closes the configurator to non-admins', { skip }, async () => {
+  for (const origin of [base, remoteBase]) {
+    for (const [ep, method] of configuratorRoutes) {
+      const res = await ntRequest(origin, ep, method, token)
+      assert.equal(res.status, 403, `${method} ${ep} should be 403, got ${res.status}`)
+    }
+  }
+})
+
+test('GET /nt/config gives a non-admin only what the UI reads', { skip }, async () => {
+  const res = await ntRequest(remoteBase, '/nt/config', 'GET', token)
+  assert.equal(res.status, 200)
+  assert.deepEqual(await res.json(), { zone: { ttl: 4242 }, store: { type: 'mysql' } })
+})
+
+test('an admin reaches the configurator, until demoted', { skip }, async () => {
+  const adminToken = await adminLogin()
+
+  for (const origin of [base, remoteBase]) {
+    const res = await ntRequest(origin, '/nt/config', 'GET', adminToken)
+    assert.equal(res.status, 200)
+    assert.equal((await res.json()).store.password, dbPassword)
+    assert.equal(
+      (await ntRequest(origin, '/nt/api-config', 'GET', adminToken)).status,
+      200,
+    )
+  }
+
+  await User.put({ id: admin.id, is_admin: false })
+  assert.equal((await ntRequest(base, '/nt/api-config', 'GET', adminToken)).status, 403)
+})
+
+async function adminLogin() {
+  const username = login.username.replace(/^[^@]+/, admin.username)
+  const res = await fetch(`${base}/api/session`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ username, password: admin.password }),
+  })
+  return (await res.json()).session.token
+}
 
 // The save flips `configured` and the page then polls this to learn whether the
 // API came up. Gating it would fail every first-run install at the last step.
