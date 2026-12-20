@@ -1,6 +1,6 @@
 {
   "name": "@nictool/server",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "NicTool server, the DNS managers server component",
   "main": "index.js",
   "type": "module",
