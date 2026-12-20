@@ -195,7 +195,7 @@ function onLoad() {
 
   if (!Cookie.get('nt-token')) {
     console.log(`Cookie/token not found`)
-    document.getElementById('login_div').style.display = 'block'
+    showLogin()
     return
   }
 
@@ -211,7 +211,7 @@ function onLoad() {
           case 'Token expired':
           case 'Token maximum age exceeded':
             Cookie.delete('nt-token')
-            document.getElementById('login_div').style.display = 'block'
+            showLogin()
             break
           default:
             console.error(response.message)
@@ -292,6 +292,59 @@ function onLoggedOut() {
   document.getElementById('loggedInMain').style.display = 'none'
   document.getElementById('login_div').style.display = 'block'
   setNavVisible(false)
+}
+
+// A store with no users can't be logged into, so the API lets the first
+// visitor create an admin instead.
+async function showLogin() {
+  const response = await ajax({ method: 'GET', url: `${API_URI}/setup` }).catch(
+    () => null,
+  )
+  const form = response?.setup?.needed ? 'setup_div' : 'login_div'
+  document.getElementById(form).style.display = 'block'
+}
+
+async function createFirstAdmin() {
+  const value = (id) => document.getElementById(id).value
+  const errors = document.getElementById('setupErrors')
+  const username = value('setupUsername').trim()
+  const password = value('setupPassword')
+  if (password !== value('setupPasswordConfirm')) {
+    errors.textContent = "The passwords don't match."
+    return
+  }
+
+  const button = document.getElementById('setup_form_submit')
+  button.disabled = true
+  errors.textContent = ''
+  try {
+    const created = await ajax({
+      method: 'POST',
+      url: `${API_URI}/setup`,
+      payload: { username, email: value('setupEmail').trim(), password },
+    })
+    if (!created?.user) {
+      errors.textContent = created?.message ?? 'Creating the administrator failed.'
+      return
+    }
+
+    document.getElementById('setup_div').style.display = 'none'
+    const login = await ajax({
+      method: 'POST',
+      url: `${API_URI}/session`,
+      payload: { username: `${username}@${created.group.name}`, password },
+    })
+    if (!login?.session) {
+      document.getElementById('login_div').style.display = 'block'
+      return
+    }
+    Cookie.set('nt-token', login.session.token, { days: 1 })
+    onLoggedIn(login)
+  } catch (err) {
+    errors.textContent = err.message
+  } finally {
+    button.disabled = false
+  }
 }
 
 const ZONE_SUBGROUPS_COOKIE = 'nt-zone-include-subgroups'
@@ -1437,6 +1490,11 @@ function editZoneRecord(zone, zr, rr) {
 
   populateZrEditRdata(rr, zr)
 }
+
+document.getElementById('setup_form').addEventListener('submit', (e) => {
+  e.preventDefault()
+  createFirstAdmin()
+})
 
 document.getElementById('login_form').addEventListener('submit', (e) => {
   e.preventDefault()

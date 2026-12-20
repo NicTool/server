@@ -64,3 +64,81 @@ test.describe('logged out', () => {
     await expect(page.locator('#profileMenu')).toBeVisible()
   })
 })
+
+test.describe('first administrator', () => {
+  const PASSWORD = 'Wh@tA-Decent#P6ssw0rd'
+
+  async function emptyStore(page) {
+    const sent = []
+    await page.route('**/nt/config', (r) => json(r, {}))
+    await page.route(/\/api\/setup$/, (r) => {
+      if (r.request().method() === 'GET') return json(r, { setup: { needed: true } })
+      sent.push(['setup', r.request().postDataJSON()])
+      return json(r, {
+        user: { id: 1, username: 'root' },
+        group: { id: 1, name: 'NicTool' },
+      })
+    })
+    await page.route(/\/api\/session$/, (r) => {
+      if (r.request().method() === 'GET') return json(r, { error: true })
+      sent.push(['session', r.request().postDataJSON()])
+      return json(r, {
+        session: { token: 'new-token' },
+        user: { id: 1, username: 'root' },
+        group: { id: 1, name: 'NicTool' },
+      })
+    })
+    await page.route(/\/api\/(group|nameserver|user|zone)/, (r) =>
+      json(r, { group: [], nameserver: [], user: [], zone: [] }),
+    )
+    await page.goto('/')
+    return sent
+  }
+
+  async function fill(page, confirm = PASSWORD) {
+    await page.locator('#setupUsername').fill('root')
+    await page.locator('#setupEmail').fill('root@example.com')
+    await page.locator('#setupPassword').fill(PASSWORD)
+    await page.locator('#setupPasswordConfirm').fill(confirm)
+    await page.locator('#setup_form_submit').click()
+  }
+
+  test('is offered in place of the login form while there are no users', async ({
+    page,
+  }) => {
+    await emptyStore(page)
+    await expect(page.locator('#setup_div')).toBeVisible()
+    await expect(page.locator('#login_div')).toBeHidden()
+  })
+
+  test('is created, then logged in', async ({ page }) => {
+    const sent = await emptyStore(page)
+    await fill(page)
+    await expect(page.locator('#mainTabs')).toBeVisible()
+    await expect(page.locator('#setup_div')).toBeHidden()
+    expect(sent).toEqual([
+      ['setup', { username: 'root', email: 'root@example.com', password: PASSWORD }],
+      ['session', { username: 'root@NicTool', password: PASSWORD }],
+    ])
+    const cookies = await page.context().cookies()
+    expect(cookies.find((c) => c.name === 'nt-token')?.value).toBe('new-token')
+  })
+
+  test('needs the password twice', async ({ page }) => {
+    const sent = await emptyStore(page)
+    await fill(page, 'something else')
+    await expect(page.locator('#setupErrors')).toHaveText("The passwords don't match.")
+    expect(sent).toEqual([])
+  })
+
+  test('shows why the API refused', async ({ page }) => {
+    await emptyStore(page)
+    await page.route(/\/api\/setup$/, (r) =>
+      json(r, { statusCode: 409, message: 'setup is done: users already exist' }),
+    )
+    await fill(page)
+    await expect(page.locator('#setupErrors')).toHaveText(
+      'setup is done: users already exist',
+    )
+  })
+})
