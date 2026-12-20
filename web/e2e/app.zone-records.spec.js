@@ -58,6 +58,9 @@ async function setupApp(page_, store) {
     .context()
     .addCookies([{ name: 'nt-token', value: 'test-token', url: 'http://localhost:5175' }])
   await page_.route('**/nt/config', (r) => json(r, {}))
+  await page_.route('**/nt/nameservers/status', (r) =>
+    json(r, { nameservers: [], failures: [] }),
+  )
   await page_.route(/\/api\/session/, (r) =>
     json(r, { user: { id: 1, username: 'admin' }, group: { id: 1, name: 'Test' } }),
   )
