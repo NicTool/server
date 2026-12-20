@@ -4,6 +4,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- fix(security): /nt/* needs a login once the server is configured, except GET /nt/service and GET /nt/status
+- feat(web): the nameserver table shows which are running, and why one failed
+- fix: a nameserver that fails no longer stops the ones after it
+- deps: bump to latest
+
 ### [0.6.0] - 2026-07-30
 
 ### [0.5.0] - 2026-07-27

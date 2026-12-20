@@ -35,10 +35,14 @@ function ns(id, name, extra = {}) {
   }
 }
 
-function stubFetch(store) {
+function stubFetch(store, runtime = null) {
   const calls = []
   globalThis.fetch = async (url, opts = {}) => {
-    calls.push({ url, method: opts.method ?? 'GET' })
+    calls.push({ url, method: opts.method ?? 'GET', headers: opts.headers })
+    if (url === '/nt/nameservers/status') {
+      if (runtime === 401) return { ok: false, status: 401, json: async () => ({}) }
+      return { ok: true, json: async () => runtime ?? { nameservers: [], failures: [] } }
+    }
     const m = url.match(/\/nameserver\/(\d+)/)
     if (m && opts.method === 'DELETE') {
       const r = store.nameserver.find((x) => x.id === Number(m[1]))
@@ -106,7 +110,81 @@ test('loads, sorts by name, and filters via search', async () => {
 test('flags a name missing its trailing dot', async () => {
   stubFetch({ nameserver: [ns(1, 'ns1.example.com')] }) // no trailing dot
   const el = await mount()
-  assert.ok(el.querySelector('tbody tr.ns-row .badge'), 'warning badge shown')
+  assert.ok(
+    el.querySelector('tbody tr.ns-row .badge.text-bg-warning'),
+    'warning badge shown',
+  )
+})
+
+test('badges what the supervisor reports, and lists failures with no row', async () => {
+  stubFetch(
+    { nameserver: [ns(1, 'ns1.example.com.'), ns(2, 'ns2.example.com.')] },
+    {
+      nameservers: [
+        {
+          name: 'ns1.example.com.',
+          state: 'running',
+          lastPublish: '2026-08-01T00:00:00.000Z',
+        },
+      ],
+      failures: [
+        {
+          name: 'ns2.example.com.',
+          phase: 'start',
+          message: 'DNSSEC: dnssec-keygen not found',
+          count: 1,
+        },
+        {
+          name: 'ghost.example.org.',
+          phase: 'start',
+          message: 'Unknown nameserver type: "nonesuch"',
+          count: 1,
+        },
+      ],
+    },
+  )
+  const el = await mount()
+  const rows = [...el.querySelectorAll('tbody tr.ns-row')]
+
+  const running = rows[0].querySelector('.ns-status-running')
+  assert.ok(running, 'ns1 shows as running')
+  assert.match(running.getAttribute('title'), /Last published 2026-08-01/)
+
+  const failed = rows[1].querySelector('.ns-status-failed')
+  assert.equal(failed.getAttribute('title'), 'DNSSEC: dnssec-keygen not found')
+
+  const unlisted = el.querySelector('.ns-failures')
+  assert.match(unlisted.textContent, /ghost\.example\.org\./)
+  assert.doesNotMatch(
+    unlisted.textContent,
+    /ns2\.example\.com\./,
+    'the one with a row is badged there, not repeated here',
+  )
+})
+
+test('sends the bearer token, and renders plainly when refused', async () => {
+  const calls = stubFetch({ nameserver: [ns(1, 'ns1.example.com.')] }, 401)
+  const el = new NsTable()
+  el.token = 'jwt-abc'
+  document.body.appendChild(el)
+  el.gid = 5
+  await el._load()
+  await el.updateComplete
+
+  const status = calls.find((c) => c.url === '/nt/nameservers/status')
+  assert.equal(status.headers?.Authorization, 'Bearer jwt-abc')
+  assert.equal(el.querySelectorAll('tbody tr.ns-row').length, 1, 'the table still works')
+  assert.equal(el.querySelector('.ns-status-running'), null)
+  assert.equal(el.querySelector('.ns-failures'), null)
+})
+
+test('a nameserver the supervisor knows nothing about is neither running nor failed', async () => {
+  stubFetch({ nameserver: [ns(1, 'remote.example.com.')] })
+  const el = await mount()
+  const row = el.querySelector('tbody tr.ns-row')
+  assert.equal(row.querySelector('.ns-status-running'), null)
+  assert.equal(row.querySelector('.ns-status-failed'), null)
+  assert.equal(el.querySelector('.ns-failures'), null)
 })
 
 test('delete shows an undo toast and undo restores', async () => {

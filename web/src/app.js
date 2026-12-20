@@ -270,8 +270,12 @@ function onLoggedIn(response) {
     groupNav.currentGid = currentGroupId
   }
 
-  fetch('/nt/config')
-    .then((r) => r.json())
+  // Bearer, not bare: on a configured server the configurator routes are closed
+  // to anyone without a session.
+  fetch('/nt/config', {
+    headers: { Authorization: `Bearer ${Cookie.get('nt-token')}` },
+  })
+    .then((r) => (r.ok ? r.json() : {}))
     .then((cfg) => {
       if (cfg?.zone) zoneDefaults = { ...zoneDefaults, ...cfg.zone }
       // Which store decides whether interval 0 is a working configuration.

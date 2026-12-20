@@ -6,15 +6,26 @@ import { filterRows, sortRows } from '../lib/table-client.js'
 
 const FIELDS = ['name', 'description', 'address', 'address6', 'export.type']
 
+const NO_RUNTIME = { running: new Map(), failures: [] }
+
+const nameKey = (name) =>
+  String(name ?? '')
+    .toLowerCase()
+    .replace(/\.$/, '')
+
 /**
  * <nt-ns-table .gid=${gid} .token=${jwt}>
  *
  * Client-side sortable/searchable nameserver table (the set is small, so no
  * server pagination). Emits `ns-edit` / `ns-create` for the app's offcanvas pane.
+ *
+ * Rows come from the API; whether each one is actually running comes from the
+ * supervisor, over /nt/nameservers/status on the server itself.
  */
 export class NsTable extends NtTableBase {
   static properties = {
     gid: { attribute: false },
+    _runtime: { state: true },
   }
 
   constructor() {
@@ -22,6 +33,7 @@ export class NsTable extends NtTableBase {
     this.gid = null
     this._sortBy = 'name'
     this._entityPath = '/nameserver'
+    this._runtime = NO_RUNTIME
   }
 
   willUpdate(changed) {
@@ -31,6 +43,7 @@ export class NsTable extends NtTableBase {
   async _load() {
     this._loading = true
     this._error = ''
+    const runtime = this._loadRuntime()
     try {
       const params = new URLSearchParams()
       if (this.gid) params.set('gid', `${this.gid}`)
@@ -41,7 +54,38 @@ export class NsTable extends NtTableBase {
       this._error = 'Failed to load nameservers'
       this._rows = []
     } finally {
+      await runtime
       this._loading = false
+    }
+  }
+
+  /**
+   * Not on `apiBase`: the supervisor runs inside this server, not the API — but
+   * the endpoint is gated on the same token, which the server checks with the
+   * API. A remote or stopped API still leaves the table usable, so this never
+   * sets `_error`: no runtime answer just means no badges.
+   */
+  async _loadRuntime() {
+    try {
+      const res = await fetch('/nt/nameservers/status', {
+        headers: {
+          Accept: 'application/json',
+          ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+        },
+      })
+      if (!res.ok) {
+        this._runtime = NO_RUNTIME
+        return
+      }
+      const data = await res.json()
+      this._runtime = {
+        running: new Map(
+          (data?.nameservers ?? []).map((status) => [nameKey(status.name), status]),
+        ),
+        failures: data?.failures ?? [],
+      }
+    } catch {
+      this._runtime = NO_RUNTIME
     }
   }
 
@@ -103,7 +147,7 @@ export class NsTable extends NtTableBase {
       </div>
 
       ${this._error ? html`<div class="alert alert-danger py-1 px-2 small">${this._error}</div>` : nothing}
-      ${this._renderNotice()}
+      ${this._renderUnlistedFailures()} ${this._renderNotice()}
 
       <table class="table table-sm table-striped table-hover align-middle mb-0">
         <thead>
@@ -113,6 +157,7 @@ export class NsTable extends NtTableBase {
             ${this._sortableTh('IPv4', 'address', 'text-end')}
             ${this._sortableTh('IPv6', 'address6', 'text-end')}
             ${this._sortableTh('Format', 'export.type', 'text-center')}
+            <th class="text-center" style="width: 6rem">Status</th>
             <th class="text-center" style="width: 5rem">Actions</th>
           </tr>
         </thead>
@@ -121,7 +166,7 @@ export class NsTable extends NtTableBase {
           ${
             !this._loading && view.length === 0
               ? html`<tr>
-                  <td colspan="6" class="text-center text-body-secondary py-3">
+                  <td colspan="7" class="text-center text-body-secondary py-3">
                     ${this._search ? 'No nameservers match your search.' : 'No nameservers.'}
                   </td>
                 </tr>`
@@ -129,6 +174,47 @@ export class NsTable extends NtTableBase {
           }
         </tbody>
       </table>
+    `
+  }
+
+  _failureFor(name) {
+    const key = nameKey(name)
+    return this._runtime.failures.find((f) => nameKey(f.name) === key) ?? null
+  }
+
+  _renderStatus(ns) {
+    const failure = this._failureFor(ns.name)
+    if (failure)
+      return html`<span
+        class="badge text-bg-danger ns-status-failed"
+        title=${failure.message}
+        >failed</span
+      >`
+
+    const status = this._runtime.running.get(nameKey(ns.name))
+    if (!status) return html`<span class="text-body-secondary">—</span>`
+    return html`<span
+      class="badge text-bg-success ns-status-running"
+      title=${
+        status.lastPublish ? `Last published ${status.lastPublish}` : 'Not published yet'
+      }
+      >running</span
+    >`
+  }
+
+  /**
+   * A nameserver that fails before the supervisor can name it, or one whose
+   * record the current group cannot see, has no row to hang a badge on. Say so
+   * outright rather than dropping it.
+   */
+  _renderUnlistedFailures() {
+    const listed = new Set(this._rows.map((ns) => nameKey(ns.name)))
+    const unlisted = this._runtime.failures.filter((f) => !listed.has(nameKey(f.name)))
+    if (unlisted.length === 0) return nothing
+    return html`
+      <div class="alert alert-danger py-1 px-2 small ns-failures">
+        ${unlisted.map((f) => html`<div>${f.name ?? 'nameserver'}: ${f.message}</div>`)}
+      </div>
     `
   }
 
@@ -157,6 +243,7 @@ export class NsTable extends NtTableBase {
         <td class="text-end">${ns.address ?? ''}</td>
         <td class="text-end">${ns.address6 ?? ''}</td>
         <td class="text-center">${ns.export?.type ?? ''}</td>
+        <td class="text-center">${this._renderStatus(ns)}</td>
         <td class="text-center text-nowrap">
           ${
             deleted
