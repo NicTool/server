@@ -33,6 +33,7 @@ export class NsTable extends NtTableBase {
     this.gid = null
     this._sortBy = 'name'
     this._entityPath = '/nameserver'
+    this._permissionType = 'nameserver'
     this._runtime = NO_RUNTIME
   }
 
@@ -118,13 +119,17 @@ export class NsTable extends NtTableBase {
           .value=${live(this._search)}
           @input=${(e) => (this._search = e.target.value)}
         />
-        <button
-          type="button"
-          class="btn btn-sm btn-outline-secondary"
-          @click=${() => this._emit('ns-create', {})}
-        >
-          + Create
-        </button>
+        ${
+          this._may('create')
+            ? html`<button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                @click=${() => this._emit('ns-create', {})}
+              >
+                + Create
+              </button>`
+            : nothing
+        }
         <div class="form-check form-switch mb-0 ms-1">
           <input
             class="form-check-input nt-show-deleted"
@@ -220,13 +225,14 @@ export class NsTable extends NtTableBase {
 
   _renderRow(ns) {
     const deleted = ns.deleted === true
+    const editable = !deleted && this._may('write')
     const missingDot = ns.name && !ns.name.endsWith('.')
     return html`
       <tr
         class="ns-row ${deleted ? 'text-body-secondary' : ''} ${this._deletingId === ns.id ? 'opacity-50' : ''}"
         data-ns-id=${ns.id}
-        style=${deleted ? '' : 'cursor: pointer'}
-        @click=${deleted ? undefined : (e) => this._onRowClick(e, ns)}
+        style=${editable ? 'cursor: pointer' : ''}
+        @click=${editable ? (e) => this._onRowClick(e, ns) : undefined}
       >
         <td>
           ${ns.name ?? ''}${
@@ -247,31 +253,41 @@ export class NsTable extends NtTableBase {
         <td class="text-center text-nowrap">
           ${
             deleted
-              ? html`<button
-                  type="button"
-                  class="btn btn-sm btn-link text-success p-0 ns-restore-btn"
-                  title="Restore nameserver"
-                  @click=${() => this._restoreRecord(ns)}
-                >
-                  ↩ Restore
-                </button>`
-              : html`<button
+              ? this._may('delete')
+                ? html`<button
                     type="button"
-                    class="btn btn-sm btn-link text-body-secondary p-0 me-2 ns-edit-btn"
-                    title="Edit nameserver"
-                    @click=${() => this._emit('ns-edit', { ns })}
+                    class="btn btn-sm btn-link text-success p-0 ns-restore-btn"
+                    title="Restore nameserver"
+                    @click=${() => this._restoreRecord(ns)}
                   >
-                    ✎
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-link text-body-secondary p-0 ns-delete-btn"
-                    title="Delete nameserver"
-                    ?disabled=${this._deletingId === ns.id}
-                    @click=${() => this._deleteRecord(ns)}
-                  >
-                    🗑
+                    ↩ Restore
                   </button>`
+                : nothing
+              : html`${
+                  editable
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 me-2 ns-edit-btn"
+                        title="Edit nameserver"
+                        @click=${() => this._emit('ns-edit', { ns })}
+                      >
+                        ✎
+                      </button>`
+                    : nothing
+                }
+                ${
+                  this._may('delete')
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 ns-delete-btn"
+                        title="Delete nameserver"
+                        ?disabled=${this._deletingId === ns.id}
+                        @click=${() => this._deleteRecord(ns)}
+                      >
+                        🗑
+                      </button>`
+                    : nothing
+                }`
           }
         </td>
       </tr>

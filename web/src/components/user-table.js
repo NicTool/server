@@ -2,6 +2,7 @@ import { html, nothing } from 'lit'
 import { live } from 'lit/directives/live.js'
 
 import { NtTableBase } from './table-base.js'
+import { may } from '../lib/permissions.js'
 import { filterRows, sortRows } from '../lib/table-client.js'
 
 const FIELDS = ['username', 'first_name', 'last_name', 'email']
@@ -17,13 +18,16 @@ const fullName = (u) => `${u.first_name ?? ''} ${u.last_name ?? ''}`.trim()
 export class UserTable extends NtTableBase {
   static properties = {
     gid: { attribute: false },
+    selfId: { attribute: false },
   }
 
   constructor() {
     super()
     this.gid = null
+    this.selfId = null
     this._sortBy = 'username'
     this._entityPath = '/user'
+    this._permissionType = 'user'
   }
 
   willUpdate(changed) {
@@ -45,6 +49,16 @@ export class UserTable extends NtTableBase {
     } finally {
       this._loading = false
     }
+  }
+
+  _mayEdit(user) {
+    return user.id === this.selfId
+      ? may(this.permissions, 'self_write')
+      : this._may('write')
+  }
+
+  _mayDelete(user) {
+    return user.id !== this.selfId && this._may('delete')
   }
 
   _itemLabel(user) {
@@ -76,13 +90,17 @@ export class UserTable extends NtTableBase {
           .value=${live(this._search)}
           @input=${(e) => (this._search = e.target.value)}
         />
-        <button
-          type="button"
-          class="btn btn-sm btn-outline-secondary"
-          @click=${() => this._emit('user-create', {})}
-        >
-          + Create
-        </button>
+        ${
+          this._may('create')
+            ? html`<button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                @click=${() => this._emit('user-create', {})}
+              >
+                + Create
+              </button>`
+            : nothing
+        }
         <div class="form-check form-switch mb-0 ms-1">
           <input
             class="form-check-input nt-show-deleted"
@@ -134,12 +152,13 @@ export class UserTable extends NtTableBase {
 
   _renderRow(user) {
     const deleted = user.deleted === true
+    const editable = !deleted && this._mayEdit(user)
     return html`
       <tr
         class="user-row ${deleted ? 'text-body-secondary' : ''} ${this._deletingId === user.id ? 'opacity-50' : ''}"
         data-user-id=${user.id}
-        style=${deleted ? '' : 'cursor: pointer'}
-        @click=${deleted ? undefined : (e) => this._onRowClick(e, user)}
+        style=${editable ? 'cursor: pointer' : ''}
+        @click=${editable ? (e) => this._onRowClick(e, user) : undefined}
       >
         <td>${user.username ?? ''}</td>
         <td>${fullName(user)}</td>
@@ -147,31 +166,41 @@ export class UserTable extends NtTableBase {
         <td class="text-center text-nowrap">
           ${
             deleted
-              ? html`<button
-                  type="button"
-                  class="btn btn-sm btn-link text-success p-0 user-restore-btn"
-                  title="Restore user"
-                  @click=${() => this._restoreRecord(user)}
-                >
-                  ↩ Restore
-                </button>`
-              : html`<button
+              ? this._may('delete')
+                ? html`<button
                     type="button"
-                    class="btn btn-sm btn-link text-body-secondary p-0 me-2 user-edit-btn"
-                    title="Edit user"
-                    @click=${() => this._emit('user-edit', { user })}
+                    class="btn btn-sm btn-link text-success p-0 user-restore-btn"
+                    title="Restore user"
+                    @click=${() => this._restoreRecord(user)}
                   >
-                    ✎
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-link text-body-secondary p-0 user-delete-btn"
-                    title="Delete user"
-                    ?disabled=${this._deletingId === user.id}
-                    @click=${() => this._deleteRecord(user)}
-                  >
-                    🗑
+                    ↩ Restore
                   </button>`
+                : nothing
+              : html`${
+                  editable
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 me-2 user-edit-btn"
+                        title="Edit user"
+                        @click=${() => this._emit('user-edit', { user })}
+                      >
+                        ✎
+                      </button>`
+                    : nothing
+                }
+                ${
+                  this._mayDelete(user)
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 user-delete-btn"
+                        title="Delete user"
+                        ?disabled=${this._deletingId === user.id}
+                        @click=${() => this._deleteRecord(user)}
+                      >
+                        🗑
+                      </button>`
+                    : nothing
+                }`
           }
         </td>
       </tr>

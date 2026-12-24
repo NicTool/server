@@ -14,6 +14,10 @@ function makeStore() {
         first_name: 'Alice',
         last_name: 'Adams',
         email: 'alice@example.com',
+        permissions: {
+          self_write: true,
+          user: { create: true, write: true, delete: true },
+        },
         deleted: false,
       },
       {
@@ -102,7 +106,7 @@ test.describe('user table', () => {
     await openUsersTab(page)
 
     const rows = page.locator('#userTable tbody tr.user-row')
-    await rows.first().locator('.user-delete-btn').click()
+    await rows.nth(1).locator('.user-delete-btn').click()
     await expect(rows).toHaveCount(2)
 
     const undo = page.locator('#userTable .nt-undo-btn')

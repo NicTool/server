@@ -34,6 +34,7 @@ export class ZoneRecords extends NtTableBase {
     this._nsRows = []
     this._sortBy = 'owner'
     this._entityPath = '/zone_record'
+    this._permissionType = 'zonerecord'
   }
 
   willUpdate(changed) {
@@ -147,13 +148,17 @@ export class ZoneRecords extends NtTableBase {
           .value=${live(this._search)}
           @input=${this._onSearchInput}
         />
-        <button
-          type="button"
-          class="btn btn-sm btn-outline-secondary"
-          @click=${() => this._emit('zr-create', { zone: this.zone })}
-        >
-          + Add record
-        </button>
+        ${
+          this._may('create')
+            ? html`<button
+                type="button"
+                class="btn btn-sm btn-outline-secondary"
+                @click=${() => this._emit('zr-create', { zone: this.zone })}
+              >
+                + Add record
+              </button>`
+            : nothing
+        }
         <div class="form-check form-switch mb-0 ms-1">
           <input
             class="form-check-input nt-show-deleted"
@@ -243,12 +248,13 @@ export class ZoneRecords extends NtTableBase {
     const ownerDisplay = zr.owner === zoneFqdn ? '@' : zr.owner
     const preview = getRdataPreview(zr._rdata)
     const deleted = zr.deleted === true
+    const editable = !deleted && this._may('write')
     return html`
       <tr
         class="zone-record-row ${deleted ? 'text-body-secondary' : ''} ${this._deletingId === zr.id ? 'opacity-50' : ''}"
         data-zr-id=${zr.id}
-        style=${deleted ? '' : 'cursor: pointer'}
-        @click=${deleted ? undefined : (e) => this._onRowClick(e, zr)}
+        style=${editable ? 'cursor: pointer' : ''}
+        @click=${editable ? (e) => this._onRowClick(e, zr) : undefined}
       >
         <td class="small">${ownerDisplay}</td>
         <td class="small">${zr.type}</td>
@@ -260,31 +266,41 @@ export class ZoneRecords extends NtTableBase {
         <td class="text-center text-nowrap">
           ${
             deleted
-              ? html`<button
-                  type="button"
-                  class="btn btn-sm btn-link text-success p-0 zr-restore-btn"
-                  title="Restore record"
-                  @click=${() => this._restoreRecord(zr)}
-                >
-                  ↩ Restore
-                </button>`
-              : html`<button
+              ? this._may('delete')
+                ? html`<button
                     type="button"
-                    class="btn btn-sm btn-link text-body-secondary p-0 me-2 zr-edit-btn"
-                    title="Edit record"
-                    @click=${() => this._emit('zr-edit', { zone: this.zone, zr })}
+                    class="btn btn-sm btn-link text-success p-0 zr-restore-btn"
+                    title="Restore record"
+                    @click=${() => this._restoreRecord(zr)}
                   >
-                    ✎
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn-sm btn-link text-body-secondary p-0 zr-delete-btn"
-                    title="Delete record"
-                    ?disabled=${this._deletingId === zr.id}
-                    @click=${() => this._deleteRecord(zr)}
-                  >
-                    🗑
+                    ↩ Restore
                   </button>`
+                : nothing
+              : html`${
+                  editable
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 me-2 zr-edit-btn"
+                        title="Edit record"
+                        @click=${() => this._emit('zr-edit', { zone: this.zone, zr })}
+                      >
+                        ✎
+                      </button>`
+                    : nothing
+                }
+                ${
+                  this._may('delete')
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 zr-delete-btn"
+                        title="Delete record"
+                        ?disabled=${this._deletingId === zr.id}
+                        @click=${() => this._deleteRecord(zr)}
+                      >
+                        🗑
+                      </button>`
+                    : nothing
+                }`
           }
         </td>
       </tr>

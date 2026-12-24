@@ -1,5 +1,6 @@
 import { LitElement, html, nothing } from 'lit'
 
+import { may } from '../lib/permissions.js'
 import { toggleSort } from '../lib/table-client.js'
 import {
   clampPage,
@@ -16,6 +17,7 @@ import {
  *
  * Subclasses provide:
  *   _entityPath        the REST collection, e.g. '/nameserver'
+ *   _permissionType    its permissions' prefix, e.g. 'nameserver'
  *   async _load()      fetch and populate `_rows` (+ `_total`/`_filtered`)
  *   render()           the table markup
  *   _itemLabel(item)   short label for toasts/confirms (override)
@@ -26,6 +28,7 @@ export class NtTableBase extends LitElement {
     token: { attribute: false },
     apiBase: { attribute: 'api-base' },
     confirmDeletes: { attribute: false },
+    permissions: { attribute: false },
     pageSize: { attribute: 'page-size', type: Number },
     _rows: { state: true },
     _total: { state: true },
@@ -51,6 +54,7 @@ export class NtTableBase extends LitElement {
     this.token = null
     this.apiBase = '/api'
     this.confirmDeletes = false
+    this.permissions = null
     this.pageSize = DEFAULT_PAGE_SIZE
     this._rows = []
     this._total = 0
@@ -77,6 +81,10 @@ export class NtTableBase extends LitElement {
   /** Public: refetch the current page (the app calls this after edit/create). */
   refresh() {
     return this._load()
+  }
+
+  _may(action) {
+    return may(this.permissions, `${this._permissionType}_${action}`)
   }
 
   // --- data ---------------------------------------------------------------

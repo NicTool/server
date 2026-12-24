@@ -147,3 +147,33 @@ test('collapsing the sidebar hides the tree but keeps the selected name', async 
   assert.equal(el.querySelector('.nt-group-tree'), null)
   assert.match(el.textContent, /theartfarm\.com/) // selected name still shown
 })
+
+test('offers to edit any group but the root, when allowed', async () => {
+  stubFetch()
+  const el = await mount(5)
+  assert.equal(el.querySelectorAll('.nt-group-edit-btn').length, 0)
+
+  el.canEdit = true
+  await el.updateComplete
+  const rows = [...el.querySelectorAll('.nt-group-row')]
+  const button = (name) =>
+    rows.find((r) => r.textContent.includes(name)).querySelector('.nt-group-edit-btn')
+  assert.equal(button('NicTool'), null)
+
+  const edited = []
+  el.addEventListener('group-edit', (e) => edited.push(e.detail.id))
+  button('wz-conseil.com').click()
+  assert.deepEqual(edited, [2])
+})
+
+test('refreshGroup shows a new name and keeps the tree', async () => {
+  stubFetch()
+  const el = await mount(5)
+  const before = linkTexts(el).length
+  GROUPS[2].name = 'Renamed'
+  await el.refreshGroup(2)
+  await el.updateComplete
+  GROUPS[2].name = 'wz-conseil.com'
+  assert.ok(linkTexts(el).includes('Renamed'))
+  assert.equal(linkTexts(el).length, before)
+})

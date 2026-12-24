@@ -831,11 +831,85 @@
               />
               <label class="form-check-label" for="userEditIsAdmin">Administrator</label>
             </div>
+            <div id="userEditPermissionsGroup" class="d-none">
+              <h6>Permissions</h6>
+              <div class="form-check form-switch mb-2">
+                <input
+                  class="form-check-input"
+                  type="checkbox"
+                  role="switch"
+                  id="userEditInherit"
+                />
+                <label class="form-check-label" for="userEditInherit"
+                  >Use the group's permissions</label
+                >
+              </div>
+              <nt-permission-grid id="userEditPermissions"></nt-permission-grid>
+              <div
+                id="userEditRefused"
+                class="alert alert-warning d-none py-1 px-2 mt-2 small"
+                role="alert"
+              ></div>
+            </div>
             <div class="d-flex justify-content-end gap-2 mt-4">
               <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
                 Cancel
               </button>
               <button type="button" class="btn btn-primary" id="userEditSaveBtn">
+                Save
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Group edit pane -->
+    <div
+      class="modal fade"
+      tabindex="-1"
+      id="groupEditPane"
+      aria-labelledby="groupEditPaneLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="groupEditPaneLabel">Edit Group</h5>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <div
+              id="groupEditErrors"
+              class="alert alert-danger d-none"
+              role="alert"
+            ></div>
+            <div class="form-floating mb-3">
+              <input
+                type="text"
+                class="form-control"
+                id="groupEditName"
+                placeholder="example.com"
+              />
+              <label for="groupEditName">Name</label>
+            </div>
+            <h6>Permissions</h6>
+            <nt-permission-grid id="groupEditPermissions"></nt-permission-grid>
+            <h6 class="mt-3">Usable nameservers</h6>
+            <div class="form-text mb-1">
+              New zones in this group get these by default, and its users can assign them.
+            </div>
+            <div id="groupEditNameservers"></div>
+            <div class="d-flex justify-content-end gap-2 mt-4">
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                Cancel
+              </button>
+              <button type="button" class="btn btn-primary" id="groupEditSaveBtn">
                 Save
               </button>
             </div>
