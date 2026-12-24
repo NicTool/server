@@ -56,7 +56,10 @@ describe('issueApiCertificate', { skip }, () => {
     const second = await issueApiCertificate(configDir, '192.0.2.7')
 
     assert.equal(fs.readFileSync(apiCaPath(configDir), 'utf8'), caPem)
-    assert.equal(fs.statSync(apiCaKeyPath(configDir)).mode & 0o777, 0o600)
+    // Windows has no Unix file modes to check
+    if (process.platform !== 'win32') {
+      assert.equal(fs.statSync(apiCaKeyPath(configDir)).mode & 0o777, 0o600)
+    }
     const ca = x509(caPem)
     assert.equal(ca.ca, true)
     for (const [issued, check] of [
