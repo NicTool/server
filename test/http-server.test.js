@@ -47,3 +47,18 @@ test('proxies to a remote HTTP API', async () => {
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { path: '/documentation' })
 })
+
+test("passes the API docs' asset paths through as they are", async () => {
+  for (const url of ['/documentation', '/swagger.json', '/swaggerui/swagger-ui.css']) {
+    const response = await fetch(`${base}${url}`)
+    assert.equal(response.status, 200, url)
+    assert.deepEqual(await response.json(), { path: url })
+  }
+})
+
+test('leaves other paths that start like them alone', async () => {
+  for (const url of ['/doc', '/docs/x', '/documentationx', '/swaggerui']) {
+    const response = await fetch(`${base}${url}`)
+    assert.notDeepEqual(await response.json().catch(() => null), { path: url }, url)
+  }
+})

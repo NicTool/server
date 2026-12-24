@@ -17,7 +17,7 @@ NicTool is an open-source DNS management system. This package provides the **ser
 - CLI entry (nictool-server -c <dir>), reads etc/nictool.json. When api.mode =
   - in_process: hosts the @nictool/api server in-process (no socket)
   - tcp: forks the API as a supervised child on api.port and proxies to it
-  - remote: it proxies /api/\* and /doc to the remote API
+  - remote: it proxies /api/\* and the API's docs (/documentation) to the remote API
 - Handles SIGINT/SIGTERM to cleanly stop nameservers and the API child.
 
 ## Nameserver supervisor (lib/nameservers.js)
@@ -208,6 +208,11 @@ To use your own certificate, place a combined PEM file at:
 ```
 <config-dir>/etc/tls/<hostname>.pem
 ```
+
+A remote API reached over `https` must present a certificate the server trusts.
+For a self-signed certificate or a private CA, save the CA certificate (or the
+self-signed certificate itself) as `<config-dir>/etc/tls/api-ca.pem` and restart.
+When that file exists it is the only CA trusted for the API.
 
 ---
 
