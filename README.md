@@ -209,6 +209,11 @@ To use your own certificate, place a combined PEM file at:
 <config-dir>/etc/tls/<hostname>.pem
 ```
 
+A remote API reached over `https` must present a certificate the server trusts.
+For a self-signed certificate or a private CA, save the CA certificate (or the
+self-signed certificate itself) as `<config-dir>/etc/tls/api-ca.pem` and restart.
+When that file exists it is the only CA trusted for the API.
+
 ---
 
 ## Nameservers

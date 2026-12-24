@@ -4,6 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- fix(proxy): verify a remote API's certificate; trust a CA in etc/tls/api-ca.pem
 - feat(web): a new install offers to create the first admin
 - feat(web): edit the permissions of users and groups #12
 - feat(web): edit a group's name and usable nameservers #12

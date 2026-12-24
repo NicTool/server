@@ -18,6 +18,7 @@ import {
   writeApiConfig,
   writeBootstrap,
 } from './lib/config.js'
+import { certificateHint, remoteGet, remoteRequest } from './lib/remote-api.js'
 
 // .pathname is drive-relative on Windows ("/D:/a/server")
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
@@ -162,7 +163,7 @@ async function handleRequest(req, res, ctx) {
     if (url?.startsWith('/api/') || url?.startsWith('/doc')) {
       if (ctx.apiServer) return await forwardToAPI(req, res, ctx.apiServer)
       // Must be awaited: `return promise` inside try/catch escapes the catch.
-      if (ctx.apiRemoteUrl) return await forwardToRemote(req, res, ctx.apiRemoteUrl)
+      if (ctx.apiRemoteUrl) return await forwardToRemote(req, res, ctx)
     }
 
     if (method === 'GET')
@@ -567,11 +568,11 @@ async function askApi(url, req, ctx) {
       return result.statusCode === 200 ? JSON.parse(result.payload) : null
     }
     if (ctx.apiRemoteUrl) {
-      const result = await fetch(new URL(url, ctx.apiRemoteUrl), { headers })
-      return result.status === 200 ? await result.json() : null
+      const result = await remoteGet(ctx, url, headers)
+      return result.status === 200 ? JSON.parse(result.body) : null
     }
   } catch (err) {
-    console.error(`Auth check failed: ${err.message}`)
+    console.error(`Auth check failed: ${err.code ?? err.message}${certificateHint(err)}`)
   }
   return null
 }
@@ -940,15 +941,9 @@ async function forwardToAPI(req, res, hapiServer) {
   res.end(result.rawPayload)
 }
 
-/**
- * Proxy /api/* to a remote API server at remoteBaseUrl.
- * Streams the request body directly without buffering.
- * Uses rejectUnauthorized:false so self-signed certs on internal services work.
- */
-function forwardToRemote(req, res, remoteBaseUrl) {
+/** Proxy /api/* to the remote API, streaming the request body. */
+function forwardToRemote(req, res, ctx) {
   const apiPath = req.url.slice(4) || '/'
-  const target = new URL(apiPath, remoteBaseUrl)
-  const mod = target.protocol === 'https:' ? https : http
 
   const forwardHeaders = {}
   for (const hdr of ['authorization', 'content-type', 'accept', 'content-length']) {
@@ -964,7 +959,9 @@ function forwardToRemote(req, res, remoteBaseUrl) {
           res,
           502,
           'application/json',
-          JSON.stringify({ error: `API unreachable: ${err.code ?? err.message}` }),
+          JSON.stringify({
+            error: `API unreachable: ${err.code ?? err.message}${certificateHint(err)}`,
+          }),
         )
       } else {
         res.end()
@@ -972,30 +969,28 @@ function forwardToRemote(req, res, remoteBaseUrl) {
       resolve()
     }
 
-    const upReq = mod.request(
-      {
-        hostname: target.hostname,
-        port: target.port || (target.protocol === 'https:' ? 443 : 80),
-        path: target.pathname + target.search,
-        method: req.method,
-        headers: forwardHeaders,
-        rejectUnauthorized: false,
-      },
-      (upRes) => {
-        const chunks = []
-        upRes.on('data', (c) => chunks.push(c))
-        upRes.on('end', () => {
-          res.writeHead(upRes.statusCode, {
-            'Content-Type': upRes.headers['content-type'] ?? 'application/json',
-          })
-          res.end(Buffer.concat(chunks))
-          resolve()
+    const onResponse = (upRes) => {
+      const chunks = []
+      upRes.on('data', (c) => chunks.push(c))
+      upRes.on('end', () => {
+        res.writeHead(upRes.statusCode, {
+          'Content-Type': upRes.headers['content-type'] ?? 'application/json',
         })
-        upRes.on('error', fail)
-      },
+        res.end(Buffer.concat(chunks))
+        resolve()
+      })
+      upRes.on('error', fail)
+    }
+    remoteRequest(
+      ctx,
+      { method: req.method, path: apiPath, headers: forwardHeaders },
+      onResponse,
     )
-    upReq.on('error', fail)
-    req.pipe(upReq)
+      .then((upReq) => {
+        upReq.on('error', fail)
+        req.pipe(upReq)
+      })
+      .catch(fail)
   })
 }
 
