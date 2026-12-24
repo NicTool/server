@@ -170,10 +170,10 @@ test('refreshGroup shows a new name and keeps the tree', async () => {
   stubFetch()
   const el = await mount(5)
   const before = linkTexts(el).length
-  GROUPS[2].name = 'renamed.com'
+  GROUPS[2].name = 'Renamed'
   await el.refreshGroup(2)
   await el.updateComplete
   GROUPS[2].name = 'wz-conseil.com'
-  assert.ok(linkTexts(el).includes('renamed.com'))
+  assert.ok(linkTexts(el).includes('Renamed'))
   assert.equal(linkTexts(el).length, before)
 })
