@@ -160,10 +160,11 @@ async function handleRequest(req, res, ctx) {
     if (url === '/nt/nameservers/status' && method === 'GET')
       return serveNameserversStatus(res, ctx)
 
-    if (url?.startsWith('/api/') || url?.startsWith('/doc')) {
-      if (ctx.apiServer) return await forwardToAPI(req, res, ctx.apiServer)
+    const apiPath = apiPathFor(url)
+    if (apiPath) {
+      if (ctx.apiServer) return await forwardToAPI(req, res, ctx.apiServer, apiPath)
       // Must be awaited: `return promise` inside try/catch escapes the catch.
-      if (ctx.apiRemoteUrl) return await forwardToRemote(req, res, ctx)
+      if (ctx.apiRemoteUrl) return await forwardToRemote(req, res, ctx, apiPath)
     }
 
     if (method === 'GET')
@@ -913,9 +914,17 @@ function sendApiConfig(res, store) {
 // API forwarding — dispatches /api/* requests to the in-process Hapi server
 // ---------------------------------------------------------------------------
 
-async function forwardToAPI(req, res, hapiServer) {
-  const apiPath = req.url.slice(4) || '/' // strip '/api' prefix
+// The API's docs page loads its assets by absolute path, so those pass
+// through as they are; everything else is reached under /api.
+const API_DOC_PATH = /^\/(?:documentation|swagger\.json)(?:\?|$)|^\/swaggerui\//
 
+function apiPathFor(url) {
+  if (url?.startsWith('/api/')) return url.slice(4)
+  if (API_DOC_PATH.test(url ?? '')) return url
+  return null
+}
+
+async function forwardToAPI(req, res, hapiServer, apiPath) {
   const forwardHeaders = {}
   for (const hdr of ['authorization', 'content-type', 'accept']) {
     if (req.headers[hdr]) forwardHeaders[hdr] = req.headers[hdr]
@@ -942,8 +951,7 @@ async function forwardToAPI(req, res, hapiServer) {
 }
 
 /** Proxy /api/* to the remote API, streaming the request body. */
-function forwardToRemote(req, res, ctx) {
-  const apiPath = req.url.slice(4) || '/'
+function forwardToRemote(req, res, ctx, apiPath) {
   if (!apiTarget(ctx, apiPath)) {
     return respond(
       res,

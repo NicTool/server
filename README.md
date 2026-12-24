@@ -17,7 +17,7 @@ NicTool is an open-source DNS management system. This package provides the **ser
 - CLI entry (nictool-server -c <dir>), reads etc/nictool.json. When api.mode =
   - in_process: hosts the @nictool/api server in-process (no socket)
   - tcp: forks the API as a supervised child on api.port and proxies to it
-  - remote: it proxies /api/\* and /doc to the remote API
+  - remote: it proxies /api/\* and the API's docs (/documentation) to the remote API
 - Handles SIGINT/SIGTERM to cleanly stop nameservers and the API child.
 
 ## Nameserver supervisor (lib/nameservers.js)
