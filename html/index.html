@@ -193,6 +193,71 @@
         </form>
       </div>
 
+      <div id="setup_div" class="row row-cols-lg-auto g-2" style="display: none">
+        <form
+          id="setup_form"
+          autocomplete="off"
+          class="align-items-center"
+          style="padding: 6em"
+        >
+          <h3 class="text-center">Create the first administrator</h3>
+          <p class="text-body-secondary">NicTool has no users yet.</p>
+          <div class="form-floating mb-3">
+            <input
+              type="text"
+              id="setupUsername"
+              placeholder="Username"
+              class="form-control"
+              required
+            />
+            <label for="setupUsername" class="form-label">Username</label>
+          </div>
+          <div class="form-floating mb-3">
+            <input
+              type="email"
+              id="setupEmail"
+              placeholder="Email"
+              class="form-control"
+              required
+            />
+            <label for="setupEmail" class="form-label">Email</label>
+          </div>
+          <div class="form-floating mb-3">
+            <input
+              type="password"
+              id="setupPassword"
+              placeholder="Password"
+              autocomplete="new-password"
+              class="form-control"
+              aria-describedby="setup-password-constraints"
+              required
+            />
+            <label for="setupPassword" class="form-label">Password</label>
+            <div id="setup-password-constraints" style="font-size: 0.7em">
+              Minimums: 8 characters, 2 lower case, 2 upper case, 2 symbols, and 2
+              numbers.
+            </div>
+          </div>
+          <div class="form-floating mb-3">
+            <input
+              type="password"
+              id="setupPasswordConfirm"
+              placeholder="Password"
+              autocomplete="new-password"
+              class="form-control"
+              required
+            />
+            <label for="setupPasswordConfirm" class="form-label">Password, again</label>
+          </div>
+          <div id="setupErrors" class="text-danger mb-3" role="alert"></div>
+          <div class="text-center">
+            <button id="setup_form_submit" type="submit" class="btn btn-primary">
+              Create
+            </button>
+          </div>
+        </form>
+      </div>
+
       <div id="loggedInMain" style="display: none">
         <div class="d-flex align-items-stretch">
           <nt-group-nav id="groupNav"></nt-group-nav>

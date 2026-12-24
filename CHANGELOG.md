@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- feat(web): a new install offers to create the first admin
+
 ### [0.7.0] - 2026-12-20
 
 - test(e2e): mock /nt/nameservers/status in the zone records spec
