@@ -18,7 +18,7 @@ import {
   writeApiConfig,
   writeBootstrap,
 } from './lib/config.js'
-import { certificateHint, remoteGet, remoteRequest } from './lib/remote-api.js'
+import { apiTarget, certificateHint, remoteGet, remoteRequest } from './lib/remote-api.js'
 
 // .pathname is drive-relative on Windows ("/D:/a/server")
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
@@ -944,6 +944,14 @@ async function forwardToAPI(req, res, hapiServer) {
 /** Proxy /api/* to the remote API, streaming the request body. */
 function forwardToRemote(req, res, ctx) {
   const apiPath = req.url.slice(4) || '/'
+  if (!apiTarget(ctx, apiPath)) {
+    return respond(
+      res,
+      400,
+      'application/json',
+      JSON.stringify({ error: 'Invalid API path' }),
+    )
+  }
 
   const forwardHeaders = {}
   for (const hdr of ['authorization', 'content-type', 'accept', 'content-length']) {
@@ -984,12 +992,9 @@ function forwardToRemote(req, res, ctx) {
     remoteRequest(
       ctx,
       { method: req.method, path: apiPath, headers: forwardHeaders },
-      onResponse,
+      { onResponse, onError: fail },
     )
-      .then((upReq) => {
-        upReq.on('error', fail)
-        req.pipe(upReq)
-      })
+      .then((upReq) => req.pipe(upReq))
       .catch(fail)
   })
 }

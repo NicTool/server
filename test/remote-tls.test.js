@@ -103,6 +103,28 @@ describe('remote API over https', { skip }, () => {
     assert.equal(status.status, 401)
   })
 
+  it('refuses a path that would name another host', async () => {
+    const get = await serverFor('pinned', { trust: true })
+    let hit = false
+    const key = fs.readFileSync(path.join(tmp, 'key.pem'))
+    const elsewhere = https.createServer({ cert, key }, (req, res) => {
+      hit = true
+      res.end('{}')
+    })
+    await new Promise((resolve) => elsewhere.listen(0, '127.0.0.1', resolve))
+    try {
+      for (const host of [
+        `//127.0.0.1:${elsewhere.address().port}`,
+        '/\\\\evil.example',
+      ]) {
+        assert.equal((await get(`/api${host}/zone`)).status, 400, host)
+      }
+      assert.equal(hit, false)
+    } finally {
+      await new Promise((r) => elsewhere.close(r))
+    }
+  })
+
   it('works with its CA in etc/tls/api-ca.pem', async () => {
     const get = await serverFor('trusted', { trust: true })
 
