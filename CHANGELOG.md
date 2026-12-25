@@ -4,6 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- fix(web): a record's validation error shows as text, never as markup
 - feat(web): delegate zones and records to other groups, and change or revoke it #19
 - feat(web): a History tab, and each zone's record history #19
 - feat(web): create and delete groups #19

@@ -1670,7 +1670,7 @@ function changeRDataField(name, rr, event) {
     rr[`set${rr.ucFirst(name)}`](value)
     event.target.classList.add('is-valid')
     event.target.classList.remove('is-invalid')
-    help.innerHTML = ''
+    help.textContent = ''
   } catch (error) {
     // console.error(error);
     if (name === 'type') {
@@ -1680,7 +1680,7 @@ function changeRDataField(name, rr, event) {
     }
     event.target.classList.add('is-invalid')
     event.target.classList.remove('is-valid')
-    help.innerHTML = `${error.message.split(/Example/)[0]}`
+    help.textContent = error.message.split(/Example/)[0]
   }
 }
 
@@ -1725,17 +1725,17 @@ function editZoneRecord(zone, zr, rr) {
       rr.setOwner(normalized)
       event.target.classList.add('is-valid')
       event.target.classList.remove('is-invalid')
-      help.innerHTML = ''
+      help.textContent = ''
     } catch (error) {
       event.target.classList.add('is-invalid')
       event.target.classList.remove('is-valid')
-      help.innerHTML = `${error.message.split(/Example/)[0]}`
+      help.textContent = error.message.split(/Example/)[0]
     }
   }
   owner.addEventListener('change', validateOwner)
   owner.addEventListener('keyup', validateOwner)
   owner.value = zr.owner
-  document.getElementById('zrEditOwnerZone').innerHTML = `.${zone.zone}.`
+  document.getElementById('zrEditOwnerZone').textContent = `.${zone.zone}.`
 
   const ttl = document.getElementById('zrEditTtl')
   ttl.classList.remove('is-valid')

@@ -233,4 +233,22 @@ test.describe('zone records modal', () => {
       .click()
     await expect(page.locator('#zrEditModal')).toBeVisible()
   })
+
+  test('shows a validation error as text, never as markup', async ({ page }) => {
+    await setupApp(page, makeStore())
+    await page.goto('/')
+    await openRecordsModal(page)
+    await page
+      .locator('#zoneRecordsComponent tbody tr.zone-record-row td')
+      .first()
+      .click()
+
+    const owner = page.locator('#zrEditOwner')
+    await owner.fill('<img src=x id=injected>')
+    await owner.press('End')
+    await expect(page.locator('#zrEditOwnerHelp')).toContainText(
+      '<img src=x id=injected>',
+    )
+    await expect(page.locator('#injected')).toHaveCount(0)
+  })
 })
