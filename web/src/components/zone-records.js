@@ -289,6 +289,18 @@ export class ZoneRecords extends NtTableBase {
                     : nothing
                 }
                 ${
+                  this._may('delegate')
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 me-2 zr-delegate-btn"
+                        title="Delegate record"
+                        @click=${() => this._emit('zr-delegate', { zone: this.zone, zr })}
+                      >
+                        ⇄
+                      </button>`
+                    : nothing
+                }
+                ${
                   this._may('delete')
                     ? html`<button
                         type="button"

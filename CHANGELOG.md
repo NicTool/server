@@ -4,6 +4,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- feat(web): delegate zones and records to other groups, and change or revoke it
+- feat(web): a History tab, and each zone's record history
+- feat(web): create and delete groups
 - fix(configure): pin a local MySQL's RSA key, so logins survive a restart #17
 - feat(configure): a remote API's api.json carries a certificate it can use #16
 - fix(proxy): verify a remote API's certificate; keep /api on the API's host #14

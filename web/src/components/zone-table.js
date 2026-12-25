@@ -331,6 +331,18 @@ export class ZoneTable extends NtTableBase {
                     : nothing
                 }
                 ${
+                  this._may('delegate')
+                    ? html`<button
+                        type="button"
+                        class="btn btn-sm btn-link text-body-secondary p-0 me-2 zone-delegate-btn"
+                        title="Delegate zone"
+                        @click=${() => this._emit('zone-delegate', { zone })}
+                      >
+                        ⇄
+                      </button>`
+                    : nothing
+                }
+                ${
                   this._may('delete')
                     ? html`<button
                         type="button"
