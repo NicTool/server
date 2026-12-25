@@ -4,7 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
-- fix(proxy): the API sees each client's address, for its login limit
+- fix(proxy): the API sees each client's address, for its login limit #21
 - feat(web): delegate zones and records to other groups, and change or revoke it #19
 - feat(web): a History tab, and each zone's record history #19
 - feat(web): create and delete groups #19
