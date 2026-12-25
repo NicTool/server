@@ -4,11 +4,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
-- feat(configure): the remote API's api.json carries a certificate the server trusts
-- fix(proxy): the API docs load, at /documentation and /api/documentation
-- fix(proxy): an /api path can no longer send the request to another host
-- fix(proxy): verify a remote API's certificate; trust a CA in etc/tls/api-ca.pem
-- feat(web): a new install offers to create the first admin
+- feat(configure): a remote API's api.json carries a certificate it can use #16
+- fix(proxy): verify a remote API's certificate; keep /api on the API's host #14
+- fix(proxy): the API docs load, at /documentation and /api/documentation #14
+- feat(web): a new install offers to create the first admin #13
 - feat(web): edit the permissions of users and groups #12
 - feat(web): edit a group's name and usable nameservers #12
 - feat(web): hide actions the user lacks permission for #12
