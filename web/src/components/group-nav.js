@@ -8,6 +8,8 @@ import { LitElement, html, nothing } from 'lit'
  * single click. Collapsed, it shows just the selected group's name. Emits
  * `group-select` ({ id, name }) when a group is chosen, and `group-edit` ({ id })
  * from the edit button, which the root never has: nobody can edit their own group.
+ * With `canCreate`, a button in the header emits `group-create` ({ parentId }) to
+ * add a subgroup to the selected group.
  *
  * The API doesn't report whether a group has children, so we do a one-level
  * lookahead (fetch each child's children) to draw accurate expand carets — the
@@ -19,6 +21,7 @@ export class GroupNav extends LitElement {
     currentGid: { attribute: false },
     token: { attribute: false },
     canEdit: { attribute: false },
+    canCreate: { attribute: false },
     apiBase: { attribute: 'api-base' },
     _collapsed: { state: true },
     _ready: { state: true },
@@ -48,6 +51,7 @@ export class GroupNav extends LitElement {
     this.currentGid = null
     this.token = null
     this.canEdit = false
+    this.canCreate = false
     this.apiBase = '/api'
     this._collapsed = false
     this._ready = false
@@ -105,6 +109,16 @@ export class GroupNav extends LitElement {
   async refreshGroup(gid) {
     const g = await this._group(gid)
     if (g) this._storeNode(g)
+    this._bump()
+  }
+
+  /** Public: refetch a group's subgroups (the app calls this after one is added or deleted). */
+  async refreshChildren(gid) {
+    const node = this._nodes.get(gid)
+    if (!node) return
+    node.children = null
+    await this._loadChildren(gid)
+    node.expanded = node.hasChildren
     this._bump()
   }
 
@@ -227,7 +241,26 @@ export class GroupNav extends LitElement {
             ◂
           </button>
           <span class="text-body-secondary small text-uppercase">Group</span>
-          <span class="fw-semibold text-truncate" title=${name}>${name}</span>
+          <span class="fw-semibold text-truncate flex-grow-1" title=${name}>${name}</span>
+          ${
+            this.canCreate && current
+              ? html`<button
+                  type="button"
+                  class="btn btn-sm btn-link p-0 text-body-secondary nt-group-create-btn"
+                  title=${`New subgroup of ${name}`}
+                  @click=${() =>
+                    this.dispatchEvent(
+                      new CustomEvent('group-create', {
+                        detail: { parentId: current.id },
+                        bubbles: true,
+                        composed: true,
+                      }),
+                    )}
+                >
+                  ＋
+                </button>`
+              : nothing
+          }
         </div>
         <div
           class="nt-group-tree py-1 flex-grow-1"

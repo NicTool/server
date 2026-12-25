@@ -21,6 +21,7 @@ import {
   validate,
 } from './lib/ns-form.js'
 import {
+  FIELDS,
   describe,
   flatten,
   groupPermissionPayload,
@@ -33,6 +34,7 @@ import { normalizeOwnerForZone } from './lib/zone-name.js'
 import './components/zone-records.js'
 import './components/zone-table.js'
 import './components/group-nav.js'
+import './components/history-table.js'
 import './components/ns-table.js'
 import './components/permission-grid.js'
 import './components/user-table.js'
@@ -205,6 +207,8 @@ function onLoad() {
   initUserControls()
   initUserTable()
   initPermissionControls()
+  initHistory()
+  initDelegationControls()
 
   if (!Cookie.get('nt-token')) {
     console.log(`Cookie/token not found`)
@@ -245,6 +249,7 @@ function switchGroup(gid, name) {
   showZones()
   showNameservers()
   showUsers()
+  showHistory()
 }
 
 function initGroupNav() {
@@ -257,6 +262,9 @@ function initGroupNav() {
     switchGroup(id, name)
   })
   groupNav.addEventListener('group-edit', (event) => openGroupPane(event.detail.id))
+  groupNav.addEventListener('group-create', (event) =>
+    openNewGroupPane(event.detail.parentId),
+  )
 }
 
 // The navbar lives outside #loggedInMain, so it has to be toggled explicitly —
@@ -302,6 +310,7 @@ async function onLoggedIn(response) {
   showNameservers()
   showZones()
   showUsers()
+  showHistory()
 }
 
 function onLoggedOut() {
@@ -806,7 +815,10 @@ async function refreshCurrentUser() {
   const userTable = document.getElementById('userTable')
   if (userTable) userTable.selfId = currentUser.id
   const groupNav = document.getElementById('groupNav')
-  if (groupNav) groupNav.canEdit = may(held, 'group_write')
+  if (groupNav) {
+    groupNav.canEdit = may(held, 'group_write')
+    groupNav.canCreate = may(held, 'group_create')
+  }
 }
 
 async function fetchUser(id) {
@@ -928,14 +940,41 @@ async function openGroupPane(id) {
 
   const permissions = flatten(group.permissions)
   const usable = (group.permissions?.nameserver?.usable ?? []).map(Number)
-  activeGroup = { id, name: group.name, permissions, usable }
+  activeGroup = { id, parentId: group.parent_gid, name: group.name, permissions, usable }
+  showGroupPane('Edit Group', permissions, listed?.nameserver, usable)
+}
 
+/** A new subgroup starts with what it can be given of its parent's permissions. */
+async function openNewGroupPane(parentId) {
+  await refreshCurrentUser()
+  const [parent, listed] = await Promise.all([
+    fetchGroup(parentId),
+    ajax({ method: 'GET', url: `${API_URI}/nameserver` }).catch(() => null),
+  ])
+  const fromParent = flatten(parent?.permissions)
+  const permissions = Object.fromEntries(
+    FIELDS.map((field) => [field, fromParent[field] && may(held, field)]),
+  )
+  activeGroup = { id: null, parentId, name: '', permissions: flatten({}), usable: [] }
+  showGroupPane(
+    `New subgroup of ${parent?.name ?? `#${parentId}`}`,
+    permissions,
+    listed?.nameserver,
+    [],
+  )
+}
+
+function showGroupPane(title, permissions, nameservers, usable) {
+  document.getElementById('groupEditPaneLabel').textContent = title
   document.getElementById('groupEditErrors').classList.add('d-none')
-  document.getElementById('groupEditName').value = group.name
+  document.getElementById('groupEditName').value = activeGroup.name
+  document
+    .getElementById('groupEditDeleteBtn')
+    .classList.toggle('d-none', activeGroup.id === null || !may(held, 'group_delete'))
   const grid = document.getElementById('groupEditPermissions')
   grid.value = permissions
   grid.held = held
-  renderUsableNameservers(listed?.nameserver, usable)
+  renderUsableNameservers(nameservers, usable)
   bootstrap.Modal.getOrCreateInstance(document.getElementById('groupEditPane')).show()
 }
 
@@ -972,6 +1011,7 @@ function usableCheckbox(ns, checked) {
 function groupPayload() {
   const grid = document.getElementById('groupEditPermissions')
   const payload = groupPermissionPayload(activeGroup.permissions, grid.value)
+  if (activeGroup.id === null) payload.parent_gid = activeGroup.parentId
   const name = document.getElementById('groupEditName').value.trim()
   if (name !== activeGroup.name) payload.name = name
 
@@ -987,18 +1027,26 @@ function groupPayload() {
 async function saveGroup() {
   const errors = document.getElementById('groupEditErrors')
   const saveBtn = document.getElementById('groupEditSaveBtn')
-  const { id } = activeGroup
+  const { id, parentId } = activeGroup
   saveBtn.disabled = true
   try {
-    const url = `${API_URI}/group/${id}`
-    const response = await ajax({ method: 'PUT', url, payload: groupPayload() })
+    const response =
+      id === null
+        ? await ajax({ method: 'POST', url: `${API_URI}/group`, payload: groupPayload() })
+        : await ajax({
+            method: 'PUT',
+            url: `${API_URI}/group/${id}`,
+            payload: groupPayload(),
+          })
     if (!response || response.error) {
       errors.textContent = response?.message ?? 'Save failed.'
       errors.classList.remove('d-none')
       return
     }
     bootstrap.Modal.getOrCreateInstance(document.getElementById('groupEditPane')).hide()
-    document.getElementById('groupNav')?.refreshGroup(id)
+    const groupNav = document.getElementById('groupNav')
+    if (id === null) groupNav?.refreshChildren(parentId)
+    else groupNav?.refreshGroup(id)
     showUsers()
   } catch (err) {
     console.error('Group save failed:', err)
@@ -1027,6 +1075,24 @@ function initPermissionControls() {
       renderUserPermissions()
     })
   document.getElementById('groupEditSaveBtn').addEventListener('click', saveGroup)
+  document.getElementById('groupEditDeleteBtn').addEventListener('click', deleteGroup)
+}
+
+async function deleteGroup() {
+  const { id, parentId, name } = activeGroup
+  if (!confirm(`Delete group ${name}?`)) return
+  const errors = document.getElementById('groupEditErrors')
+  const response = await ajax({ method: 'DELETE', url: `${API_URI}/group/${id}` }).catch(
+    () => null,
+  )
+  if (!response || response.error) {
+    errors.textContent = response?.message ?? 'Delete failed.'
+    errors.classList.remove('d-none')
+    return
+  }
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('groupEditPane')).hide()
+  await document.getElementById('groupNav')?.refreshChildren(parentId)
+  if (currentGroupId === id) switchGroup(parentId)
 }
 
 function initUserControls() {
@@ -1141,6 +1207,9 @@ function initZoneTable() {
   el.addEventListener('zone-create', () => openCreateZoneModal())
   el.addEventListener('zone-edit', (e) => openEditZoneModal(e.detail.zone))
   el.addEventListener('zone-add-record', (e) => openCreateZoneRecordModal(e.detail.zone))
+  el.addEventListener('zone-delegate', (e) =>
+    openDelegationPane('ZONE', e.detail.zone.id, e.detail.zone.zone),
+  )
   el.addEventListener('subgroups-change', (e) => {
     Cookie.set(ZONE_SUBGROUPS_COOKIE, e.detail.value ? '1' : '0', { days: 365 })
   })
@@ -1157,6 +1226,7 @@ function openZoneRecordsModal(zone) {
   component.token = Cookie.get('nt-token')
   component.confirmDeletes = isConfirmDeletesEnabled()
   component.zone = zone
+  showZoneHistory(zone, false)
 
   bootstrap.Modal.getOrCreateInstance(modalEl).show()
 }
@@ -1173,6 +1243,11 @@ function initZoneRecordsComponent() {
 
   component.addEventListener('zr-create', (event) => {
     openCreateZoneRecordModal(event.detail.zone)
+  })
+
+  component.addEventListener('zr-delegate', (event) => {
+    const { zr } = event.detail
+    openDelegationPane('ZONERECORD', zr.id, `${zr.owner} ${zr.type}`)
   })
 
   component.addEventListener('zr-edit', (event) => {
@@ -1728,3 +1803,226 @@ document.getElementById('profileMenuItem').addEventListener('click', (event) => 
 })
 
 onLoad()
+
+// --- history ----------------------------------------------------------------
+
+function showHistory() {
+  const el = document.getElementById('historyTable')
+  const shown = document.getElementById('history_div')?.classList.contains('active')
+  if (!el || !shown || currentGroupId === null) return
+  el.token = Cookie.get('nt-token')
+  const path = `/log?gid=${currentGroupId}&include_subgroups=true`
+  if (el.path === path) el.refresh()
+  else el.path = path
+}
+
+let historyZone = null
+
+function showZoneHistory(zone, open) {
+  historyZone = zone
+  document.getElementById('zoneHistoryWrap').classList.toggle('d-none', !open)
+  document.getElementById('zoneHistoryBtn').setAttribute('aria-expanded', String(open))
+  if (!open) return
+  const el = document.getElementById('zoneHistory')
+  el.token = Cookie.get('nt-token')
+  el.zone = zone.zone
+  const path = `/log/zone_record?zid=${zone.id}`
+  if (el.path === path) el.refresh()
+  else el.path = path
+}
+
+function initHistory() {
+  const tab = document.getElementById('tab-history')
+  if (!tab || tab.dataset.initialized === 'true') return
+  tab.dataset.initialized = 'true'
+  tab.addEventListener('shown.bs.tab', showHistory)
+  document.getElementById('zoneHistoryBtn').addEventListener('click', () => {
+    const open = document.getElementById('zoneHistoryWrap').classList.contains('d-none')
+    if (historyZone) showZoneHistory(historyZone, open)
+  })
+}
+
+// --- delegation ---------------------------------------------------------------
+
+const DELEGATION_PERMS = [
+  ['perm_write', 'Edit'],
+  ['perm_delete', 'Delete'],
+  ['perm_delegate', 'Delegate further'],
+  ['zone_perm_add_records', 'Add records', 'ZONE'],
+  ['zone_perm_delete_records', 'Delete records', 'ZONE'],
+]
+
+let activeDelegation = null
+
+const delegationPerms = (type) =>
+  DELEGATION_PERMS.filter(([, , only]) => !only || only === type)
+
+async function call(method, url, payload) {
+  try {
+    const res = await fetch(url, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${Cookie.get('nt-token')}`,
+      },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    })
+    const body = await res.json().catch(() => ({}))
+    return {
+      ok: res.ok,
+      body,
+      error: body?.message ?? body?.meta?.msg ?? `${method} failed`,
+    }
+  } catch {
+    return { ok: false, body: {}, error: 'The request failed due to a network error.' }
+  }
+}
+
+function delegationError(message) {
+  const el = document.getElementById('delegationErrors')
+  el.textContent = message ?? ''
+  el.classList.toggle('d-none', !message)
+}
+
+function permChecks(type, values, key) {
+  const wrap = document.createElement('div')
+  wrap.className = 'd-flex flex-wrap gap-3'
+  for (const [field, text] of delegationPerms(type)) {
+    const label = document.createElement('label')
+    label.className = 'form-check form-check-inline m-0'
+    const input = document.createElement('input')
+    Object.assign(input, {
+      type: 'checkbox',
+      className: 'form-check-input',
+      checked: values?.[field] === true,
+    })
+    input.dataset.perm = field
+    input.dataset.key = key
+    label.append(input, ` ${text}`)
+    wrap.append(label)
+  }
+  return wrap
+}
+
+const permsFrom = (root) =>
+  Object.fromEntries(
+    [...root.querySelectorAll('input[data-perm]')].map((box) => [
+      box.dataset.perm,
+      box.checked,
+    ]),
+  )
+
+function button(text, className, onClick) {
+  const el = document.createElement('button')
+  Object.assign(el, {
+    type: 'button',
+    className: `btn btn-sm ${className}`,
+    textContent: text,
+  })
+  el.addEventListener('click', onClick)
+  return el
+}
+
+async function openDelegationPane(type, oid, label) {
+  activeDelegation = { type, oid }
+  document.getElementById('delegationPaneLabel').textContent = `Delegate ${label}`
+  delegationError(null)
+  document
+    .getElementById('delegationNewPerms')
+    .replaceChildren(permChecks(type, {}, 'new'))
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('delegationPane')).show()
+  await loadDelegations()
+}
+
+async function loadDelegations() {
+  const { type, oid } = activeDelegation
+  const list = document.getElementById('delegationList')
+  list.textContent = 'Loading…'
+  const [listed, groups] = await Promise.all([
+    call('GET', `${API_URI}/delegation?type=${type}&oid=${oid}`),
+    call('GET', `${API_URI}/group`),
+  ])
+  if (!listed.ok) {
+    list.textContent = ''
+    delegationError(listed.error)
+    document.getElementById('delegationAddBtn').disabled = true
+    return
+  }
+
+  const delegations = listed.body.delegation ?? []
+  if (delegations.length === 0) list.textContent = 'Not delegated.'
+  else list.replaceChildren(...delegations.map(delegationRow))
+
+  const taken = new Set(delegations.map((d) => d.gid))
+  const choices = (groups.body.group ?? [])
+    .filter((g) => g.id !== rootGroupId && !taken.has(g.id))
+    .toSorted((a, b) => a.name.localeCompare(b.name))
+  const select = document.getElementById('delegationGroup')
+  select.replaceChildren(
+    ...(choices.length
+      ? choices.map((g) => new Option(g.name, g.id))
+      : [new Option('No other groups', '')]),
+  )
+  select.disabled = choices.length === 0
+  document.getElementById('delegationAddBtn').disabled = choices.length === 0
+}
+
+function delegationRow(delegation) {
+  const { type, oid } = activeDelegation
+  const row = document.createElement('div')
+  row.className =
+    'd-flex flex-wrap align-items-center gap-2 border-bottom py-2 nt-delegation-row'
+  row.dataset.gid = delegation.gid
+
+  const name = document.createElement('div')
+  name.className = 'fw-semibold me-2'
+  name.style.minWidth = '10rem'
+  name.textContent = delegation.group_name ?? `#${delegation.gid}`
+  if (delegation.delegated_by_name) name.title = `by ${delegation.delegated_by_name}`
+
+  const checks = permChecks(type, delegation, String(delegation.gid))
+  const key = { gid: delegation.gid, oid, type }
+  const save = button(
+    'Save',
+    'btn-outline-primary ms-auto nt-delegation-save',
+    async () => {
+      const res = await call('PUT', `${API_URI}/delegation`, {
+        ...key,
+        ...permsFrom(checks),
+      })
+      delegationError(res.ok ? null : res.error)
+      if (res.ok) await loadDelegations()
+    },
+  )
+  const remove = button('Remove', 'btn-outline-danger nt-delegation-remove', async () => {
+    if (!confirm(`Remove the delegation to ${name.textContent}?`)) return
+    const query = new URLSearchParams(key)
+    const res = await call('DELETE', `${API_URI}/delegation?${query}`)
+    delegationError(res.ok ? null : res.error)
+    if (res.ok) await loadDelegations()
+  })
+  row.append(name, checks, save, remove)
+  return row
+}
+
+async function addDelegation() {
+  const { type, oid } = activeDelegation
+  const gid = Number(document.getElementById('delegationGroup').value)
+  if (!gid) return
+  const perms = permsFrom(document.getElementById('delegationNewPerms'))
+  const res = await call('POST', `${API_URI}/delegation`, { gid, oid, type, ...perms })
+  delegationError(res.ok ? null : res.error)
+  if (!res.ok) return
+  document
+    .getElementById('delegationNewPerms')
+    .replaceChildren(permChecks(type, {}, 'new'))
+  await loadDelegations()
+}
+
+function initDelegationControls() {
+  const add = document.getElementById('delegationAddBtn')
+  if (!add || add.dataset.initialized === 'true') return
+  add.dataset.initialized = 'true'
+  add.addEventListener('click', addDelegation)
+}

@@ -95,6 +95,20 @@
               Users
             </button>
           </li>
+          <li class="nav-item" role="presentation">
+            <button
+              class="nav-link"
+              id="tab-history"
+              data-bs-toggle="tab"
+              data-bs-target="#history_div"
+              type="button"
+              role="tab"
+              aria-controls="history_div"
+              aria-selected="false"
+            >
+              History
+            </button>
+          </li>
         </ul>
 
         <ul class="navbar-nav gap-3 d-none" id="profileMenu">
@@ -288,6 +302,16 @@
             >
               <nt-user-table id="userTable"></nt-user-table>
             </div>
+
+            <div
+              id="history_div"
+              class="tab-pane fade"
+              role="tabpanel"
+              aria-labelledby="tab-history"
+            >
+              <h6 class="mt-1">Changes in this group and its subgroups</h6>
+              <nt-history id="historyTable" kind="global"></nt-history>
+            </div>
           </div>
         </div>
       </div>
@@ -306,12 +330,25 @@
             <h1 class="modal-title fs-5" id="zoneRecordsModalLabel">Zone Records</h1>
             <button
               type="button"
-              class="btn-close"
+              class="btn btn-sm btn-outline-secondary ms-auto me-2"
+              id="zoneHistoryBtn"
+              aria-expanded="false"
+              aria-controls="zoneHistory"
+            >
+              History
+            </button>
+            <button
+              type="button"
+              class="btn-close ms-0"
               data-bs-dismiss="modal"
               aria-label="Close"
             ></button>
           </div>
           <div class="modal-body">
+            <div id="zoneHistoryWrap" class="d-none mb-3">
+              <h6>Record changes</h6>
+              <nt-history id="zoneHistory" kind="zone_record"></nt-history>
+            </div>
             <nt-zone-records id="zoneRecordsComponent"></nt-zone-records>
           </div>
         </div>
@@ -906,11 +943,69 @@
             </div>
             <div id="groupEditNameservers"></div>
             <div class="d-flex justify-content-end gap-2 mt-4">
+              <button
+                type="button"
+                class="btn btn-outline-danger me-auto d-none"
+                id="groupEditDeleteBtn"
+              >
+                Delete group
+              </button>
               <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
                 Cancel
               </button>
               <button type="button" class="btn btn-primary" id="groupEditSaveBtn">
                 Save
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Delegation pane -->
+    <div
+      class="modal fade"
+      tabindex="-1"
+      id="delegationPane"
+      aria-labelledby="delegationPaneLabel"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h5 class="modal-title" id="delegationPaneLabel">Delegate</h5>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <div
+              id="delegationErrors"
+              class="alert alert-danger d-none"
+              role="alert"
+            ></div>
+            <h6>Delegated to</h6>
+            <div id="delegationList"></div>
+            <h6 class="mt-4">Delegate to another group</h6>
+            <div class="row g-2 align-items-center">
+              <div class="col-sm-5">
+                <select
+                  class="form-select"
+                  id="delegationGroup"
+                  aria-label="Group"
+                ></select>
+              </div>
+              <div class="col-sm-7" id="delegationNewPerms"></div>
+            </div>
+            <div class="d-flex justify-content-end gap-2 mt-3">
+              <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
+                Close
+              </button>
+              <button type="button" class="btn btn-primary" id="delegationAddBtn">
+                Delegate
               </button>
             </div>
           </div>
