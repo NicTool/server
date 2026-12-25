@@ -5,7 +5,6 @@ import fs from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 
 import Joi from 'joi'
-import mysql from 'mysql2/promise'
 
 import {
   API_MODES,
@@ -20,6 +19,7 @@ import {
   writeBootstrap,
 } from './lib/config.js'
 import { issueApiCertificate, subjectAltName } from './lib/api-tls.js'
+import { parseMysqlDsn, setupConnection, withServerKey } from './lib/mysql-setup.js'
 import { apiTarget, certificateHint, remoteGet, remoteRequest } from './lib/remote-api.js'
 
 // .pathname is drive-relative on Windows ("/D:/a/server")
@@ -347,7 +347,7 @@ async function controlService(req, res, ctx) {
   if (invalid) return fail(400, invalid)
 
   try {
-    await writeApiConfig(ctx.configDir, body.store)
+    await writeApiConfig(ctx.configDir, await withServerKey(body.store))
     const started = await ctx.startApi({ api: { ...body.api, mode } })
     ctx.apiServer = started?.apiServer ?? null
     ctx.apiRemoteUrl = started?.apiRemoteUrl ?? null
@@ -431,22 +431,6 @@ async function checkPath(req, res, { configDir }) {
 }
 
 /**
- * Parse a mysql:// DSN into a mysql2 connection config. Throws if the DSN is
- * not a well-formed mysql URL.
- */
-function parseMysqlDsn(dsn) {
-  const u = new URL(dsn)
-  if (u.protocol !== 'mysql:') throw new Error('DSN must use the mysql:// scheme')
-  return {
-    host: u.hostname || '127.0.0.1',
-    port: u.port ? Number(u.port) : 3306,
-    user: decodeURIComponent(u.username),
-    password: decodeURIComponent(u.password),
-    database: u.pathname.replace(/^\//, ''),
-  }
-}
-
-/**
  * Live connectivity probe for a MySQL DSN. Opens a real (short-lived)
  * connection and runs SELECT 1, so the configurator can light up green only
  * when the credentials actually work. Always answers 200 with { ok, error }.
@@ -475,7 +459,7 @@ async function checkDsn(req, res) {
 
   let conn
   try {
-    conn = await mysql.createConnection({ ...cfg, connectTimeout: 4000 })
+    conn = await setupConnection(cfg)
     await conn.query('SELECT 1')
     respond(res, 200, 'application/json', JSON.stringify({ ok: true }))
   } catch (err) {
@@ -656,7 +640,9 @@ async function saveConfig(req, res, ctx) {
     // The store connection belongs to the API, not to the server. In remote
     // mode there is no local API to configure — the operator downloads that
     // file from /nt/api-config and drops it in on the API host.
-    if (mode !== 'remote') await writeApiConfig(ctx.configDir, submitted.store)
+    if (mode !== 'remote') {
+      await writeApiConfig(ctx.configDir, await withServerKey(submitted.store))
+    }
 
     await writeBootstrap(ctx.configDir, config)
     ctx.nicConfig = config
@@ -718,9 +704,7 @@ async function withMysql(dsn, fn, opts = {}) {
   const cfg = parseMysqlDsn(dsn)
   let conn
   try {
-    conn = await mysql.createConnection({
-      ...cfg,
-      connectTimeout: 4000,
+    conn = await setupConnection(cfg, {
       multipleStatements: Boolean(opts.multipleStatements),
     })
     return await fn(conn, cfg)
