@@ -973,6 +973,9 @@ function forwardToRemote(req, res, ctx, apiPath) {
   for (const hdr of ['authorization', 'content-type', 'accept', 'content-length']) {
     if (req.headers[hdr]) forwardHeaders[hdr] = req.headers[hdr]
   }
+  // The API limits failed logins per client, and trusts this from a proxy.
+  if (req.socket?.remoteAddress)
+    forwardHeaders['x-forwarded-for'] = req.socket.remoteAddress
 
   return new Promise((resolve) => {
     // An unreachable API is an expected state — it restarts, and a remote one
