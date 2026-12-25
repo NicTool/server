@@ -4,7 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
-- fix(configure): pin a local MySQL's RSA key, so logins survive a restart
+- fix(configure): pin a local MySQL's RSA key, so logins survive a restart #17
 - feat(configure): a remote API's api.json carries a certificate it can use #16
 - fix(proxy): verify a remote API's certificate; keep /api on the API's host #14
 - fix(proxy): the API docs load, at /documentation and /api/documentation #14
