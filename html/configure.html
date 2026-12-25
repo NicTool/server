@@ -369,10 +369,11 @@
                 </div>
               </div>
               <p class="field-note">
-                The remote API needs its own config. Complete the data store below,
-                download <code>api.json</code>, and place it in the API host's config
-                directory (or point <code>NICTOOL_CONF_DIR</code> at it). Then save this
-                page.
+                The remote API needs its own config. Fill in its host and port and the
+                data store below, download <code>api.json</code>, and place it in the API
+                host's config directory (or point <code>NICTOOL_CONF_DIR</code> at it).
+                Then save this page. Over https the file carries a certificate for the API
+                from this server's own CA, so keep it private.
               </p>
               <button type="button" id="download-api-config">Download api.json</button>
               <span class="field-note" id="n-download"></span>
@@ -814,7 +815,7 @@
         const a = validateAPI()
 
         document.getElementById('btn-save').disabled = !(i && s && a)
-        document.getElementById('download-api-config').disabled = !s
+        document.getElementById('download-api-config').disabled = !(s && a)
         document.getElementById('save-reason').textContent = saveBlockedReason(i, s, a)
         syncApiToggle(s && a)
         syncStoreLock()
@@ -1104,7 +1105,10 @@
           const res = await fetch('/nt/api-config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ store: collectConfig().store }),
+            body: JSON.stringify({
+              store: collectConfig().store,
+              api: collectConfig().api,
+            }),
           })
           if (!res.ok) throw new Error((await res.json()).error || 'Download failed')
 
