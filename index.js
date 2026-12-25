@@ -11,6 +11,7 @@ import {
   API_MODES,
   bootstrapPath,
   buildRemoteApiConfig,
+  buildRemoteUrl,
   normalizeApiMode,
   readApiConfig,
   storeTypeToEnv,
@@ -18,6 +19,7 @@ import {
   writeApiConfig,
   writeBootstrap,
 } from './lib/config.js'
+import { issueApiCertificate, subjectAltName } from './lib/api-tls.js'
 import { apiTarget, certificateHint, remoteGet, remoteRequest } from './lib/remote-api.js'
 
 // .pathname is drive-relative on Windows ("/D:/a/server")
@@ -151,7 +153,7 @@ async function handleRequest(req, res, ctx) {
     if (url === '/nt/api-config' && method === 'GET')
       return await serveApiConfig(res, ctx)
     if (url === '/nt/api-config' && method === 'POST')
-      return await buildApiConfig(req, res)
+      return await buildApiConfig(req, res, ctx)
     if (url === '/nt/service' && method === 'GET') return serveService(res, ctx)
     if (url === '/nt/service' && method === 'POST')
       return await controlService(req, res, ctx)
@@ -880,14 +882,14 @@ async function serveApiConfig(res, ctx) {
     )
   }
 
-  sendApiConfig(res, store)
+  return sendApiConfig(res, ctx, store, ctx.nicConfig?.api)
 }
 
 /**
  * The same file from the form's current settings. Saving leaves the configurator
  * and puts it behind a login, so setup has to fetch this first.
  */
-async function buildApiConfig(req, res) {
+async function buildApiConfig(req, res, ctx) {
   const fail = (error) => respond(res, 400, 'application/json', JSON.stringify({ error }))
 
   let body
@@ -899,15 +901,37 @@ async function buildApiConfig(req, res) {
 
   const { error } = storeSchema.validate(body?.store)
   if (error) return fail(error.message)
-  sendApiConfig(res, body.store)
+  if (body.api?.host !== undefined && !subjectAltName(body.api.host)) {
+    return fail('The API host must be a host name or an IP address')
+  }
+  return sendApiConfig(res, ctx, body.store, body.api)
 }
 
-function sendApiConfig(res, store) {
+// Over https the API gets a certificate from the server's own CA, so the
+// server trusts it from the first request.
+async function sendApiConfig(res, ctx, store, api) {
+  const config = buildRemoteApiConfig(store)
+  const url = buildRemoteUrl({ api: { ...api, mode: 'remote' } })
+  if (url) {
+    config.http = { port: api.port }
+    if (url.startsWith('https:')) {
+      try {
+        const tls = await issueApiCertificate(ctx.configDir, api.host)
+        // Without a certificate the API would listen in cleartext, so it stays
+        // on localhost until the operator installs theirs.
+        if (tls) Object.assign(config.http, { host: '0.0.0.0', tls })
+      } catch (err) {
+        const error = `Couldn't create the API's certificate: ${err.message}`
+        return respond(res, 500, 'application/json', JSON.stringify({ error }))
+      }
+    }
+  }
+
   res.writeHead(200, {
     'Content-Type': 'application/json',
     'Content-Disposition': 'attachment; filename="api.json"',
   })
-  res.end(toJson(buildRemoteApiConfig(store)))
+  res.end(toJson(config))
 }
 
 // ---------------------------------------------------------------------------
