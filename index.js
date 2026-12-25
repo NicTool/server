@@ -915,10 +915,11 @@ async function sendApiConfig(res, ctx, store, api) {
   if (url) {
     config.http = { port: api.port }
     if (url.startsWith('https:')) {
-      config.http.host = '0.0.0.0'
       try {
         const tls = await issueApiCertificate(ctx.configDir, api.host)
-        if (tls) config.http.tls = tls
+        // Without a certificate the API would listen in cleartext, so it stays
+        // on localhost until the operator installs theirs.
+        if (tls) Object.assign(config.http, { host: '0.0.0.0', tls })
       } catch (err) {
         const error = `Couldn't create the API's certificate: ${err.message}`
         return respond(res, 500, 'application/json', JSON.stringify({ error }))

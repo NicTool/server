@@ -157,6 +157,16 @@ describe('the downloaded api.json', { skip }, () => {
     assert.deepEqual(dropIn.http, { port: 3000 })
   })
 
+  it("keeps the API on localhost when the operator's CA signs its certificate", async () => {
+    const configDir = configDirFor('operator-drop-in')
+    fs.mkdirSync(path.dirname(apiCaPath(configDir)), { recursive: true })
+    fs.writeFileSync(apiCaPath(configDir), 'OPERATOR CA')
+    const download = await configurator(configDir)
+    const res = await download({ mode: 'remote', host: 'api.example.com', port: 3443 })
+    assert.equal(res.status, 200)
+    assert.deepEqual((await res.json()).http, { port: 3443 })
+  })
+
   it('refuses a host that is neither a name nor an IP address', async () => {
     const download = await configurator(configDirFor('bad-host'))
     const res = await download({ mode: 'remote', host: 'a,DNS:evil.example', port: 3443 })

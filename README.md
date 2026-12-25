@@ -216,8 +216,9 @@ use (`etc/tls/api-ca.pem`, with its key in `etc/tls/api-ca.key`). Keep that
 `api.json` private.
 
 To use a CA of your own, save its certificate as `<config-dir>/etc/tls/api-ca.pem`
-before downloading, with no `api-ca.key` beside it, and install the API's
-certificate yourself. When `api-ca.pem` exists it is the only CA trusted for the
+before downloading, with no `api-ca.key` beside it. The download then carries no
+certificate and leaves the API listening on localhost: add `http.tls` and
+`http.host` to its `api.json` yourself. When `api-ca.pem` exists it is the only CA trusted for the
 API.
 
 ---
