@@ -4,7 +4,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
-- dep: api 3.1.0, dns-nameserver 0.12.1, dns-zone 1.4.1, validate 1.0.3
+- dep: api 3.1.0, dns-nameserver 0.12.1, dns-zone 1.4.1, validate 1.0.3 #22
 - fix(web): a record's validation error shows as text, never as markup #20
 - fix(proxy): the API sees each client's address, for its login limit #21
 - feat(web): delegate zones and records to other groups, and change or revoke it #19
