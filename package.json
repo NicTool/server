@@ -60,11 +60,11 @@
   },
   "homepage": "https://github.com/NicTool/server#readme",
   "dependencies": {
-    "@nictool/api": "^3.0.5",
-    "@nictool/dns-nameserver": "^0.12.0",
+    "@nictool/api": "^3.1.0",
+    "@nictool/dns-nameserver": "^0.12.1",
     "@nictool/dns-resource-record": "^2.0.1",
-    "@nictool/dns-zone": "^1.4.0",
-    "@nictool/validate": "^1.0.2",
+    "@nictool/dns-zone": "^1.4.1",
+    "@nictool/validate": "^1.0.3",
     "joi": "^18.3.2",
     "mysql2": "^3.27.0",
     "smol-toml": "^1.9.1"
