@@ -6,42 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### [0.8.0] - 2026-12-27
 
-#### Added
-
-- delegation, history and group create/delete (#19)
-
-#### Fixed
-
-- write record validation errors as text (#20)
-- send the client's address to a tcp or remote API (#21)
-- pin a local MySQL's RSA key in api.json (#17)
-
-#### Changed
-
-- run the Playwright e2e suite (#18)
-
-#### Other
-
-- doc(changelog): link #22
-- dep: api 3.1.0, dns-nameserver 0.12.1, dns-zone 1.4.1, validate 1.0.3
-- configure: issue the remote API's certificate from the server's own CA (#16)
-- proxy: verify the remote API's certificate, keep requests on its host, fix the docs (#14)
-- web: edit permissions, and hide what the user can't do (#12)
-- web: offer to create the first admin on a new install (#13)
-- dep: api 3.1.0, dns-nameserver 0.12.1, dns-zone 1.4.1, validate 1.0.3 #22
-- fix(web): a record's validation error shows as text, never as markup #20
-- fix(proxy): the API sees each client's address, for its login limit #21
-- feat(web): delegate zones and records to other groups, and change or revoke it #19
+- feat(web): delegate zones and records to other groups; change or revoke #19
 - feat(web): a History tab, and each zone's record history #19
 - feat(web): create and delete groups #19
-- fix(configure): pin a local MySQL's RSA key, so logins survive a restart #17
-- feat(configure): a remote API's api.json carries a certificate it can use #16
-- fix(proxy): verify a remote API's certificate; keep /api on the API's host #14
-- fix(proxy): the API docs load, at /documentation and /api/documentation #14
-- feat(web): a new install offers to create the first admin #13
 - feat(web): edit the permissions of users and groups #12
 - feat(web): edit a group's name and usable nameservers #12
 - feat(web): hide actions the user lacks permission for #12
+- feat(web): a new install offers to create the first admin #13
+- feat(configure): a remote API's api.json carries a certificate it can use #16
+- fix(web): a record's validation error shows as text, never as markup #20
+- fix(proxy): the API sees each client's address, for its login limit #21
+- fix(proxy): verify a remote API's certificate; keep /api on its host #14
+- fix(proxy): the API docs load, at /documentation and /api/documentation #14
+- fix(configure): pin a local MySQL's RSA key, so logins survive a restart #17
+- dep: api 3.1.0, dns-nameserver 0.12.1, dns-zone 1.4.1, validate 1.0.3 #22
 
 ### [0.7.0] - 2026-12-20
 
