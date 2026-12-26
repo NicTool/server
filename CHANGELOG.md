@@ -4,6 +4,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [0.8.0] - 2026-12-27
+
+#### Added
+
+- delegation, history and group create/delete (#19)
+
+#### Fixed
+
+- write record validation errors as text (#20)
+- send the client's address to a tcp or remote API (#21)
+- pin a local MySQL's RSA key in api.json (#17)
+
+#### Changed
+
+- run the Playwright e2e suite (#18)
+
+#### Other
+
+- doc(changelog): link #22
+- dep: api 3.1.0, dns-nameserver 0.12.1, dns-zone 1.4.1, validate 1.0.3
+- configure: issue the remote API's certificate from the server's own CA (#16)
+- proxy: verify the remote API's certificate, keep requests on its host, fix the docs (#14)
+- web: edit permissions, and hide what the user can't do (#12)
+- web: offer to create the first admin on a new install (#13)
+
 - dep: api 3.1.0, dns-nameserver 0.12.1, dns-zone 1.4.1, validate 1.0.3 #22
 - fix(web): a record's validation error shows as text, never as markup #20
 - fix(proxy): the API sees each client's address, for its login limit #21
@@ -69,3 +94,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [0.5.0]: https://github.com/NicTool/server/releases/tag/v0.5.0
 [0.6.0]: https://github.com/NicTool/server/releases/tag/v0.6.0
 [0.7.0]: https://github.com/NicTool/server/releases/tag/v0.7.0
+[0.8.0]: https://github.com/NicTool/server/releases/tag/v0.8.0
