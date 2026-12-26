@@ -28,7 +28,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - proxy: verify the remote API's certificate, keep requests on its host, fix the docs (#14)
 - web: edit permissions, and hide what the user can't do (#12)
 - web: offer to create the first admin on a new install (#13)
-
 - dep: api 3.1.0, dns-nameserver 0.12.1, dns-zone 1.4.1, validate 1.0.3 #22
 - fix(web): a record's validation error shows as text, never as markup #20
 - fix(proxy): the API sees each client's address, for its login limit #21
