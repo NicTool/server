@@ -19,7 +19,12 @@ import {
   writeBootstrap,
 } from './lib/config.js'
 import { issueApiCertificate, subjectAltName } from './lib/api-tls.js'
-import { parseMysqlDsn, setupConnection, withServerKey } from './lib/mysql-setup.js'
+import {
+  parseMysqlDsn,
+  setupConnection,
+  storeConnection,
+  withServerKey,
+} from './lib/mysql-setup.js'
 import { apiTarget, certificateHint, remoteGet, remoteRequest } from './lib/remote-api.js'
 
 // .pathname is drive-relative on Windows ("/D:/a/server")
@@ -630,6 +635,13 @@ async function saveConfig(req, res, ctx) {
     return respond(res, 400, 'application/json', JSON.stringify({ error: invalid }))
   }
 
+  if (submitted.install === 'upgrade') {
+    const refusal = await upgradeRefusal(submitted.store)
+    if (refusal) {
+      return respond(res, 409, 'application/json', JSON.stringify({ error: refusal }))
+    }
+  }
+
   const mode = normalizeApiMode(submitted.api?.mode)
   const config = {
     configured: true,
@@ -717,6 +729,32 @@ async function withMysql(dsn, fn, opts = {}) {
   }
 }
 
+async function dbVersion(conn) {
+  try {
+    const [rows] = await conn.query(
+      "SELECT option_value AS v FROM nt_options WHERE option_name = 'db_version'",
+    )
+    return rows[0]?.v ?? null
+  } catch {
+    return null
+  }
+}
+
+async function upgradeRefusal(store) {
+  if (store.type !== 'mysql') return 'An upgrade adopts a NicTool 2 MySQL database'
+  let conn
+  try {
+    conn = await setupConnection(storeConnection(store))
+    const version = await dbVersion(conn)
+    if (parseFloat(version) >= 2.43) return null
+    return `Found NicTool schema v${version ?? '?'}. Upgrade NicTool 2 to 2.43 (its sql/upgrade.pl) first`
+  } catch (err) {
+    return err.code ? `${err.code}: ${err.message}` : err.message
+  } finally {
+    await conn?.end().catch(() => conn.destroy())
+  }
+}
+
 async function findNicToolTables(conn, database) {
   const [rows] = await conn.query(
     'SELECT table_name AS t FROM information_schema.tables WHERE table_schema = ? AND table_name IN (?)',
@@ -745,16 +783,8 @@ async function detectSchema(req, res) {
       const tables = await findNicToolTables(conn, cfg.database)
       if (!tables.length) return { ok: true, found: false, tables: [] }
 
-      let version = null
-      try {
-        const [rows] = await conn.query(
-          "SELECT option_value AS v FROM nt_options WHERE option_name = 'db_version'",
-        )
-        version = rows[0]?.v ?? null
-      } catch {
-        /* nt_zone without nt_options — still an existing install */
-      }
-      return { ok: true, found: true, version, tables }
+      // nt_zone without nt_options is still an existing install
+      return { ok: true, found: true, version: await dbVersion(conn), tables }
     })
     respond(res, 200, 'application/json', JSON.stringify(result))
   } catch (err) {
