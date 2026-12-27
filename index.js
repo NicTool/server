@@ -766,10 +766,10 @@ async function detectSchema(req, res) {
 /**
  * Create the NicTool schema in an empty database.
  *
- * sql/*.sql is idempotent (CREATE TABLE IF NOT EXISTS / INSERT IGNORE) and the
- * destructive cleanup lives in sql/upgrade/, which is not applied here. The
- * refusal below is the second line of defence: adopting an existing database is
- * the upgrade path's job, not the installer's. There is deliberately no override.
+ * sql/*.sql is idempotent (CREATE TABLE IF NOT EXISTS / INSERT IGNORE). The
+ * refusal below is the second line of defence: an existing database is upgraded
+ * by NicTool 2.43's sql/upgrade.pl, then adopted. There is deliberately no
+ * override.
  */
 async function initSchema(req, res) {
   let body

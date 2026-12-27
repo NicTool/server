@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- change(configure): an upgrade adopts only a NicTool 2.43 database
+
 ### [0.8.0] - 2026-12-27
 
 - feat(web): delegate zones and records to other groups; change or revoke #19
