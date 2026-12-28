@@ -269,3 +269,140 @@ test.describe('zone records modal', () => {
     await expect(page.locator('#zrEditorder')).toHaveAttribute('type', 'number')
   })
 })
+
+test.describe('zone record modal saves', () => {
+  async function capture(page_, store, method, pattern, reply) {
+    const bodies = []
+    await page_.route(pattern, (r) => {
+      if (r.request().method() !== method) return r.fallback()
+      const body = r.request().postData() ? r.request().postDataJSON() : null
+      bodies.push({ url: r.request().url(), body })
+      if (reply) return json(r, reply)
+      if (method === 'POST') store.records.unshift({ id: 999, ...body })
+      if (method === 'DELETE') store.records = store.records.filter((x) => x.id !== 300)
+      if (method === 'PUT') Object.assign(store.records[0], body)
+      return json(r, { zone_record: [body] })
+    })
+    return bodies
+  }
+
+  const rows = (page_) => page_.locator('#zoneRecordsComponent tbody tr.zone-record-row')
+  const openFirst = (page_) => rows(page_).first().locator('td').first().click()
+
+  test('create posts the record and refreshes the table', async ({ page }) => {
+    const store = makeStore()
+    await setupApp(page, store)
+    const posts = await capture(page, store, 'POST', /\/api\/zone_record$/)
+    await page.goto('/')
+    await openRecordsModal(page)
+
+    await page.getByRole('button', { name: '+ Add record' }).click()
+    await expect(page.locator('#zrEditModalLabel')).toHaveText('Create Resource Record')
+    await expect(page.locator('#zrDeleteButton')).toBeHidden()
+    await expect(page.locator('#zrEditType')).toHaveValue('A')
+    await expect(page.locator('#zrEditaddress')).toHaveAttribute('placeholder', /\d+\./)
+
+    await page.selectOption('#zrEditType', 'MX')
+    await expect(page.locator('#zrEditTypeRFCs')).toContainText('7505')
+    await expect(page.locator('#zrEditaddress')).toHaveCount(0)
+    await page.locator('#zrEditOwner').fill('mail')
+    await page.locator('#zrEditTtl').fill('300')
+    await page.locator('#zrEditDescription').fill(' backup MX ')
+    await page.locator('#zrEditpreference').fill('10')
+    await page.locator('#zrEditexchange').fill('mx.example.net.')
+    await page.locator('#zrSaveButton').click()
+
+    await expect(page.locator('#zrEditModal')).toBeHidden()
+    expect(posts.map((p) => p.body)).toEqual([
+      {
+        zid: 100,
+        owner: 'mail.example.com.',
+        type: 'MX',
+        ttl: 300,
+        description: 'backup MX',
+        preference: 10,
+        exchange: 'mx.example.net.',
+      },
+    ])
+    await expect(page.locator('#zoneRecordsComponent')).toContainText('of 121 entries')
+  })
+
+  test('edit puts the record with its current values', async ({ page }) => {
+    const store = makeStore()
+    await setupApp(page, store)
+    const puts = await capture(page, store, 'PUT', /\/api\/zone_record\/300$/)
+    await page.goto('/')
+    await openRecordsModal(page)
+
+    await openFirst(page)
+    await expect(page.locator('#zrEditModalLabel')).toHaveText('Edit Resource Record')
+    await expect(page.locator('#zrEditaddress')).toHaveValue('10.0.0.0')
+    await page.locator('#zrEditaddress').fill('192.0.2.9')
+    await page.locator('#zrSaveButton').click()
+
+    await expect(page.locator('#zrEditModal')).toBeHidden()
+    expect(puts).toHaveLength(1)
+    expect(puts[0].body).toMatchObject({
+      zid: 100,
+      owner: 'h000.example.com.',
+      type: 'A',
+      ttl: 300,
+      address: '192.0.2.9',
+    })
+    await expect(rows(page).first()).toContainText('192.0.2.9')
+  })
+
+  test('delete removes the record and closes the modal', async ({ page }) => {
+    const store = makeStore()
+    await setupApp(page, store)
+    const deletes = await capture(page, store, 'DELETE', /\/api\/zone_record\/300$/)
+    await page.goto('/')
+    await openRecordsModal(page)
+
+    await openFirst(page)
+    await page.locator('#zrDeleteButton').click()
+
+    await expect(page.locator('#zrEditModal')).toBeHidden()
+    expect(deletes.map((d) => new URL(d.url).pathname)).toEqual(['/api/zone_record/300'])
+    await expect(rows(page).first()).toContainText('h001')
+  })
+
+  test("a refused save shows the API's message and stays open", async ({ page }) => {
+    const store = makeStore()
+    await setupApp(page, store)
+    await capture(page, store, 'PUT', /\/api\/zone_record\/300$/, {
+      error: 'Bad Request',
+      message: 'address must be a valid IPv4 address',
+    })
+    const alerts = []
+    page.on('dialog', (d) => {
+      alerts.push(d.message())
+      d.accept()
+    })
+    await page.goto('/')
+    await openRecordsModal(page)
+
+    await openFirst(page)
+    await page.locator('#zrSaveButton').click()
+    await expect.poll(() => alerts).toEqual(['address must be a valid IPv4 address'])
+    await expect(page.locator('#zrEditModal')).toBeVisible()
+    await expect(page.locator('#zrSaveButton')).toBeEnabled()
+  })
+
+  test('marks an rdata field valid or invalid as it is typed', async ({ page }) => {
+    await setupApp(page, makeStore())
+    await page.goto('/')
+    await openRecordsModal(page)
+    await openFirst(page)
+
+    const address = page.locator('#zrEditaddress')
+    await address.fill('10.0.0')
+    await address.press('End')
+    await expect(address).toHaveClass(/is-invalid/)
+    await expect(page.locator('#zrEditAddressHelp')).not.toBeEmpty()
+    await address.fill('192.0.2.1')
+    await address.press('End')
+    await expect(address).toHaveClass(/is-valid/)
+    await expect(page.locator('#zrEditAddressHelp')).toBeEmpty()
+  })
+})
