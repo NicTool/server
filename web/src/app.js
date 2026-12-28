@@ -1633,7 +1633,6 @@ function getRdataInput(field, value = '', rr, placeholder = ' ') {
       case 'preference':
       case 'priority':
       case 'protocol':
-      case 'service':
       case 'weight':
         input = `<input type="number" class="form-control" id="${eid}" value="${escapeHtml(`${value ?? ''}`)}" placeholder="${escapeHtml(placeholder)}">`
         break

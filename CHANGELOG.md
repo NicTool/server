@@ -5,6 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Unreleased
 
 - change(configure): an upgrade adopts only a NicTool 2.43 database #23
+- fix(web): a NAPTR record's service takes text, not a number #24
 
 ### [0.8.0] - 2026-12-27
 

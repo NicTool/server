@@ -251,4 +251,21 @@ test.describe('zone records modal', () => {
     )
     await expect(page.locator('#injected')).toHaveCount(0)
   })
+
+  test("takes a NAPTR record's service as text (RFC 3403)", async ({ page }) => {
+    await setupApp(page, makeStore())
+    await page.goto('/')
+    await openRecordsModal(page)
+    await page
+      .locator('#zoneRecordsComponent tbody tr.zone-record-row td')
+      .first()
+      .click()
+
+    await page.selectOption('#zrEditType', 'NAPTR')
+    const service = page.locator('#zrEditservice')
+    await expect(service).toHaveAttribute('type', 'text')
+    await service.fill('E2U+sip')
+    await expect(service).toHaveValue('E2U+sip')
+    await expect(page.locator('#zrEditorder')).toHaveAttribute('type', 'number')
+  })
 })
