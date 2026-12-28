@@ -226,8 +226,10 @@ API.
 ## Nameservers
 
 NicTool can serve DNS via a built-in native nameserver or by acting as a
-co-process backend for PowerDNS. Both are configured in `nictool.toml` under
-`[[nameserver]]` blocks.
+co-process backend for PowerDNS. Nameservers live in the store with the zones:
+add them on the UI's Nameservers tab or with `POST /nameserver`. One with
+`listen` sockets runs on this host; one without is an export target running
+elsewhere. Changes take effect without a restart.
 
 ### Native nameserver (in-memory)
 
@@ -237,51 +239,42 @@ current through event-driven re-publishing (with a configurable cooldown).
 
 Supports A, AAAA, CNAME, MX, NS, TXT, PTR, SRV, CAA, SOA over UDP and TCP.
 
-```toml
-[[nameserver]]
-name = "ns1.example.com."
-type = "native"
-
-# Bind UDP and TCP on all interfaces, port 53.
-[[nameserver.listen]]
-address = "0.0.0.0"
-port    = 53
-proto   = "udp"
-
-[[nameserver.listen]]
-address = "0.0.0.0"
-port    = 53
-proto   = "tcp"
-
-[nameserver.source]
-type = "inherit"   # use the top-level [store]; or override with {type, host, ...}
-
-[nameserver.publisher]
-type = "memory"    # required for the native engine
-
-[nameserver.transport]
-type     = "noop"
-interval = 0       # 0 = event-driven (publish on zone change); >0 = poll interval in seconds
-cooldown = 5       # minimum seconds between consecutive publishes (burst protection)
+```json
+{
+  "gid": 1,
+  "name": "ns1.example.com.",
+  "address": "192.0.2.53",
+  "ttl": 3600,
+  "type": "native",
+  "listen": [
+    { "address": "0.0.0.0", "port": 53, "proto": "udp" },
+    { "address": "0.0.0.0", "port": 53, "proto": "tcp" }
+  ],
+  "publisher": { "type": "memory" },
+  "transport": { "type": "noop", "interval": 0, "cooldown": 5 }
+}
 ```
 
-Multiple native nameservers can run side-by-side by adding more `[[nameserver]]`
-blocks — each gets its own UDP/TCP listener set.
+`transport.interval` 0 publishes on each zone change; above 0 it polls every
+that many seconds. `cooldown` is the minimum gap in seconds between publishes.
+Each native nameserver gets its own listeners, so several can run side by side.
 
 ### DNSSEC (native engine)
 
-Attach a signing stage between the publisher and transport. The native engine
+Set `dnssec` on the nameserver to sign between publish and transport. The native engine
 has no external signing tool, so `MemorySigner` signs the in-process zone map
 directly and `NativeNS` answers with RRSIG, DNSKEY and NSEC when the query
 carries the DO bit.
 
-```toml
-[nameserver.dnssec]
-enabled   = true
-algorithm = "ECDSAP256SHA256"
-keyset    = "/var/lib/nictool/dnssec/ns1"
-nsec3     = false           # NSEC only; the in-process signer has no NSEC3
+```json
+"dnssec": {
+  "enabled": true,
+  "algorithm": "ECDSAP256SHA256",
+  "keyset": "/var/lib/nictool/dnssec/ns1"
+}
 ```
+
+`nsec3` must stay false: the in-process signer does NSEC only.
 
 `keyset` is a directory of BIND-format key files — the same
 `K<zone>.+<alg>+<tag>.{key,private}` pair `dnssec-keygen` writes, so a zone can
