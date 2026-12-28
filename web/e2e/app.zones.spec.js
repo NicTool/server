@@ -281,6 +281,51 @@ test.describe('zone modals', () => {
   })
 })
 
+test.describe('zone modals without the API', () => {
+  const alertsOf = (page) => {
+    const alerts = []
+    page.on('dialog', (d) => {
+      alerts.push(d.message())
+      d.accept()
+    })
+    return alerts
+  }
+
+  test('create and edit say the request failed, and stay open', async ({ page }) => {
+    await setupApp(page, makeStore(3))
+    const alerts = alertsOf(page)
+    await page.route(/\/api\/zone(\/\d+)?$/, (r) =>
+      ['POST', 'PUT'].includes(r.request().method())
+        ? r.abort('connectionrefused')
+        : r.fallback(),
+    )
+
+    await page
+      .locator('#zoneTable button.btn-outline-secondary', { hasText: '+ Create' })
+      .click()
+    await page.locator('#zoneCreateZone').fill('new.example.com')
+    await page.locator('#zoneCreateSaveButton').click()
+    await expect
+      .poll(() => alerts)
+      .toEqual(['Create failed due to a network or server error.'])
+    await expect(page.locator('#zoneCreateModal')).toBeVisible()
+    await page.locator('#zoneCreateModal [data-bs-dismiss="modal"]').first().click()
+    await expect(page.locator('#zoneCreateModal')).toBeHidden()
+
+    await page
+      .locator('#zoneTable tbody tr.zone-row')
+      .first()
+      .locator('.zone-edit-btn')
+      .click()
+    await page.locator('#zoneEditSaveButton').click()
+    await expect
+      .poll(() => alerts.at(-1))
+      .toBe('Update failed due to a network or server error.')
+    await expect(page.locator('#zoneEditModal')).toBeVisible()
+    await expect(page.locator('#zoneEditSaveButton')).toBeEnabled()
+  })
+})
+
 test.describe('zone table filters and search', () => {
   const table = (page) => page.locator('#zoneTable')
   const rows = (page) => page.locator('#zoneTable tbody tr.zone-row')
