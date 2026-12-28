@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - fix(web): tables show an error when the API answers with an error status #24
 - fix(web): the zone, nameserver and user tables wait for a group to load #24
 - feat(web): move or delete several users at once #26
+- fix(nameservers): edits made in the web UI reach nameservers on MySQL #27
+- fix(web): the record editor's first Save click is no longer lost #27
+- fix(server): refuse a request body over 1 MiB with 413 #27
+- fix(server): the generated TLS key is readable only by its owner #27
 
 ### [0.8.0] - 2026-12-27
 

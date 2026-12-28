@@ -251,7 +251,7 @@ function parsePEMBlocks(content) {
  */
 async function generateTLS(dir, hostname) {
   const pemFile = path.join(dir, `${hostname}.pem`)
-  await fs.mkdir(dir, { recursive: true })
+  await fs.mkdir(dir, { recursive: true, mode: 0o700 })
 
   const tmpKey = path.join(dir, '.tmp-key.pem')
   const tmpCert = path.join(dir, '.tmp-cert.pem')
@@ -276,7 +276,7 @@ async function generateTLS(dir, hostname) {
     fs.readFile(tmpKey, 'utf8'),
     fs.readFile(tmpCert, 'utf8'),
   ])
-  await fs.writeFile(pemFile, key + cert)
+  await fs.writeFile(pemFile, key + cert, { mode: 0o600 })
   await Promise.allSettled([fs.unlink(tmpKey), fs.unlink(tmpCert)])
 
   console.log(`Generated self-signed certificate: ${pemFile}`)

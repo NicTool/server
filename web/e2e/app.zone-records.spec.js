@@ -352,6 +352,27 @@ test.describe('zone record modal saves', () => {
     await expect(rows(page).first()).toContainText('192.0.2.9')
   })
 
+  test('a valid edit keeps the field hint, so Save stays put on blur', async ({
+    page,
+  }) => {
+    const store = makeStore()
+    await setupApp(page, store)
+    await page.goto('/')
+    await openRecordsModal(page)
+
+    await openFirst(page)
+    const address = page.locator('#zrEditaddress')
+    const save = page.locator('#zrSaveButton')
+    await address.fill('192.0.2.9')
+    await page.waitForFunction(() => globalThis.document.getAnimations().length === 0)
+    const before = await save.boundingBox()
+    await address.blur()
+
+    await expect(address).toHaveClass(/is-valid/)
+    await expect(page.locator('#zrEditAddressHelp')).toHaveText(/^e\.g\. /)
+    expect(await save.boundingBox()).toEqual(before)
+  })
+
   test('delete removes the record and closes the modal', async ({ page }) => {
     const store = makeStore()
     await setupApp(page, store)
@@ -403,7 +424,7 @@ test.describe('zone record modal saves', () => {
     await address.fill('192.0.2.1')
     await address.press('End')
     await expect(address).toHaveClass(/is-valid/)
-    await expect(page.locator('#zrEditAddressHelp')).toBeEmpty()
+    await expect(page.locator('#zrEditAddressHelp')).toHaveText(/^e\.g\. /)
   })
 
   test('clearing the TTL says the zone TTL applies', async ({ page }) => {
