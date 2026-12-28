@@ -109,6 +109,45 @@ test.describe('session', () => {
     expect(await token(page)).toBe('fresh-token')
   })
 
+  test("a refused login shows the API's message", async ({ page }) => {
+    await mockLoggedInApi(page)
+    await page.route(/\/api\/session/, (r) =>
+      r.request().method() === 'POST'
+        ? r.fulfill({
+            status: 401,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'Unauthorized', message: 'Invalid login' }),
+          })
+        : r.fallback(),
+    )
+
+    await page.goto('/')
+    await page.locator('#username').fill('admin')
+    await page.locator('#password').fill('wrong')
+    await page.locator('#login_form_submit').click()
+
+    await expect(page.locator('#loginErrors')).toHaveText('Invalid login')
+    await expect(page.locator('#login_div')).toBeVisible()
+    await expect(page.locator('#login_form_submit')).toBeEnabled()
+    expect(await token(page)).toBeUndefined()
+  })
+
+  test('an unreachable API says so on the login form', async ({ page }) => {
+    await mockLoggedInApi(page)
+    await page.route(/\/api\/session/, (r) =>
+      r.request().method() === 'POST' ? r.abort('connectionrefused') : r.fallback(),
+    )
+
+    await page.goto('/')
+    await page.locator('#username').fill('admin')
+    await page.locator('#password').fill('pass')
+    await page.locator('#login_form_submit').click()
+
+    await expect(page.locator('#loginErrors')).toHaveText(
+      'Login failed: the server could not be reached.',
+    )
+  })
+
   test('logout ends the session and shows the login form', async ({ page }) => {
     await page
       .context()

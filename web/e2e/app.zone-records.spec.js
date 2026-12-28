@@ -405,4 +405,57 @@ test.describe('zone record modal saves', () => {
     await expect(address).toHaveClass(/is-valid/)
     await expect(page.locator('#zrEditAddressHelp')).toBeEmpty()
   })
+
+  test('clearing the TTL says the zone TTL applies', async ({ page }) => {
+    await setupApp(page, makeStore())
+    await page.goto('/')
+    await openRecordsModal(page)
+    await openFirst(page)
+
+    const ttl = page.locator('#zrEditTtl')
+    await ttl.click()
+    await ttl.fill('5')
+    await ttl.press('End')
+    await ttl.press('Backspace')
+    await expect(ttl).toHaveValue('')
+    await expect(ttl).not.toHaveClass(/is-(in)?valid/)
+    await expect(page.locator('#zrEditTtlHelp')).toHaveText(
+      'Blank inherits the zone TTL.',
+    )
+  })
+
+  test('reopening the editor attaches its field listeners once', async ({ page }) => {
+    await page.addInitScript(() => {
+      globalThis.listenerCount = {}
+      const add = EventTarget.prototype.addEventListener
+      EventTarget.prototype.addEventListener = function (type, ...rest) {
+        if (this.id) {
+          const key = `${this.id}:${type}`
+          globalThis.listenerCount[key] = (globalThis.listenerCount[key] ?? 0) + 1
+        }
+        return add.call(this, type, ...rest)
+      }
+    })
+    await setupApp(page, makeStore())
+    await page.goto('/')
+    await openRecordsModal(page)
+
+    for (const i of [0, 1, 2]) {
+      await rows(page).nth(i).locator('td').first().click()
+      await expect(page.locator('#zrEditModal')).toBeVisible()
+      await page.locator('#zrEditModal [data-bs-dismiss="modal"]').first().click()
+      await expect(page.locator('#zrEditModal')).toBeHidden()
+    }
+    const counts = await page.evaluate(() => globalThis.listenerCount)
+    for (const key of ['zrEditOwner:keyup', 'zrEditTtl:keyup', 'zrEditType:change']) {
+      expect(counts[key], key).toBe(1)
+    }
+
+    await rows(page).nth(1).locator('td').first().click()
+    await page.selectOption('#zrEditType', 'MX')
+    await expect(page.locator('#zrEditexchange')).toBeVisible()
+    await page.locator('#zrEditOwner').fill('h001')
+    await page.locator('#zrEditOwner').press('End')
+    await expect(page.locator('#zrEditOwner')).toHaveClass(/is-valid/)
+  })
 })

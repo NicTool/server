@@ -374,29 +374,31 @@ async function createFirstAdmin() {
 
 const ZONE_SUBGROUPS_COOKIE = 'nt-zone-include-subgroups'
 
-function attemptLogin() {
+async function attemptLogin() {
   const username = document.getElementById('username').value.trim()
   const password = document.getElementById('password').value
   if (!username || !password) return
 
-  console.log('attempting login')
-
+  const errors = document.getElementById('loginErrors')
+  const button = document.getElementById('login_form_submit')
+  button.disabled = true
+  errors.textContent = ''
   try {
-    ajax({
+    const response = await ajax({
       method: 'POST',
       url: `${API_URI}/session`,
       payload: { username, password },
-    }).then((response) => {
-      console.log('login response', response)
-      if (response.session) {
-        Cookie.set('nt-token', response.session.token, { days: 1 })
-        onLoggedIn(response)
-      }
-      console.log('document.cookie', document.cookie)
     })
-  } catch (error) {
-    console.error('Error logging in:', error)
-    alert('Login failed. Please check your username and password.')
+    if (!response?.session) {
+      errors.textContent = response?.message ?? 'Login failed.'
+      return
+    }
+    Cookie.set('nt-token', response.session.token, { days: 1 })
+    onLoggedIn(response)
+  } catch {
+    errors.textContent = 'Login failed: the server could not be reached.'
+  } finally {
+    button.disabled = false
   }
 }
 
@@ -1646,13 +1648,13 @@ function getRdataInput(field, value = '', rr, placeholder = ' ') {
     </div>`
 }
 
+const TTL_HELP = 'Blank inherits the zone TTL.'
+
 function changeRDataField(name, rr, event) {
   if (name === 'ttl' && `${event.target.value ?? ''}`.trim() === '') {
-    rr.delete('ttl')
-    event.target.classList.remove('is-valid')
-    event.target.classList.remove('is-invalid')
-    const help = document.getElementById(`zrEdit${rr.ucFirst(name)}Help`)
-    help.innerHTML = 'Leave blank to inherit the zone TTL.'
+    rr.set('ttl', undefined)
+    event.target.classList.remove('is-valid', 'is-invalid')
+    document.getElementById('zrEditTtlHelp').textContent = TTL_HELP
     return
   }
 
@@ -1711,17 +1713,26 @@ function populateZrEditRdata(rr, zr) {
   }
 }
 
-function editZoneRecord(zone, zr, rr) {
-  console.log('editZoneRecord', zr)
+const rfcLinks = (rr) =>
+  `RFCs: ${rr
+    .getRFCs()
+    .map((r) => `<a href="https://tools.ietf.org/html/rfc${r}" target="_blank">${r}</a>`)
+    .join(', ')}`
 
+// The modal is reused for every record, so its owner/TTL/type listeners are
+// attached once and read the record being edited from here.
+let zrEditor = null
+
+function initZrEditorFields() {
   const owner = document.getElementById('zrEditOwner')
-  owner.classList.remove('is-valid')
-  owner.classList.remove('is-invalid')
+  if (owner.dataset.initialized === 'true') return
+  owner.dataset.initialized = 'true'
+
   const validateOwner = (event) => {
-    const normalized = normalizeOwnerForZone(event.target.value, zone.zone)
+    const normalized = normalizeOwnerForZone(event.target.value, zrEditor.zone.zone)
     const help = document.getElementById('zrEditOwnerHelp')
     try {
-      rr.setOwner(normalized)
+      zrEditor.rr.setOwner(normalized)
       event.target.classList.add('is-valid')
       event.target.classList.remove('is-invalid')
       help.textContent = ''
@@ -1733,50 +1744,42 @@ function editZoneRecord(zone, zr, rr) {
   }
   owner.addEventListener('change', validateOwner)
   owner.addEventListener('keyup', validateOwner)
+
+  const ttl = document.getElementById('zrEditTtl')
+  for (const name of ['change', 'keyup']) {
+    ttl.addEventListener(name, (event) => changeRDataField('ttl', zrEditor.rr, event))
+  }
+
+  const type = document.getElementById('zrEditType')
+  type.addEventListener('keyup', (event) => changeRDataField('type', zrEditor.rr, event))
+  type.addEventListener('change', (event) => {
+    changeRDataField('type', zrEditor.rr, event)
+    const selected = event.target.selectedOptions[0].value
+    zrEditor.rr = new RR[selected](null)
+    populateZrEditRdata(zrEditor.rr, zrEditor.zr)
+    setRRTypePlaceholders(selected)
+    document.getElementById('zrEditTypeRFCs').innerHTML = rfcLinks(zrEditor.rr)
+  })
+}
+
+function editZoneRecord(zone, zr, rr) {
+  zrEditor = { zone, zr, rr }
+  initZrEditorFields()
+
+  const owner = document.getElementById('zrEditOwner')
+  owner.classList.remove('is-valid', 'is-invalid')
   owner.value = zr.owner
   document.getElementById('zrEditOwnerZone').textContent = `.${zone.zone}.`
 
   const ttl = document.getElementById('zrEditTtl')
-  ttl.classList.remove('is-valid')
-  ttl.classList.remove('is-invalid')
-  ttl.addEventListener('change', (event) => {
-    changeRDataField('ttl', rr, event)
-  })
-  ttl.addEventListener('keyup', (event) => {
-    changeRDataField('ttl', rr, event)
-  })
+  ttl.classList.remove('is-valid', 'is-invalid')
   ttl.value = formatZoneRecordTtl(zr.ttl)
-  document.getElementById('zrEditTtlHelp').innerHTML = 'Blank inherits the zone TTL.'
+  document.getElementById('zrEditTtlHelp').textContent = TTL_HELP
 
   const type = document.getElementById('zrEditType')
-  type.classList.remove('is-valid')
-  type.classList.remove('is-invalid')
-  type.addEventListener('change', (event) => {
-    changeRDataField('type', rr, event)
-  })
-  type.addEventListener('keyup', (event) => {
-    changeRDataField('type', rr, event)
-  })
-  const typeRFCs = document.getElementById('zrEditTypeRFCs')
-  typeRFCs.innerHTML = `RFCs: ${rr
-    .getRFCs()
-    .map((r) => `<a href="https://tools.ietf.org/html/rfc${r}" target="_blank">${r}</a>`)
-    .join(', ')}`
+  type.classList.remove('is-valid', 'is-invalid')
+  document.getElementById('zrEditTypeRFCs').innerHTML = rfcLinks(rr)
   type.value = zr.type
-
-  type.addEventListener('change', (event) => {
-    const selected = event.target.selectedOptions[0]
-    console.log('selected', selected)
-    const newRR = new RR[selected.value](null)
-    populateZrEditRdata(newRR, zr)
-    setRRTypePlaceholders(selected.value)
-    typeRFCs.innerHTML = `RFCs: ${newRR
-      .getRFCs()
-      .map(
-        (r) => `<a href="https://tools.ietf.org/html/rfc${r}" target="_blank">${r}</a>`,
-      )
-      .join(', ')}`
-  })
 
   const descEl = document.getElementById('zrEditDescription')
   if (descEl) descEl.value = zr.description ?? ''
