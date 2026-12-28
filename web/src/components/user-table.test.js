@@ -43,19 +43,19 @@ function stubFetch(store) {
     if (m && opts.method === 'DELETE') {
       const r = store.user.find((x) => x.id === Number(m[1]))
       if (r) r.deleted = true
-      return { json: async () => ({ user: [] }) }
+      return { ok: true, json: async () => ({ user: [] }) }
     }
     if (m && opts.method === 'PUT') {
       const r = store.user.find((x) => x.id === Number(m[1]))
       if (r) r.deleted = false
-      return { json: async () => ({ user: r ? [r] : [] }) }
+      return { ok: true, json: async () => ({ user: r ? [r] : [] }) }
     }
     if (url.includes('/user?')) {
       const wantDeleted = new URL(url, 'http://x').searchParams.get('deleted') === 'true'
       const list = store.user.filter((u) => Boolean(u.deleted) === wantDeleted)
-      return { json: async () => ({ user: list }) }
+      return { ok: true, json: async () => ({ user: list }) }
     }
-    return { json: async () => ({}) }
+    return { ok: true, json: async () => ({}) }
   }
   return calls
 }
@@ -197,4 +197,17 @@ test('your own row needs self_write to edit and has no delete', async () => {
   el.permissions = { self_write: true }
   await el.updateComplete
   assert.deepEqual(buttons(el), [['edit'], []])
+})
+
+test('waits for a group before it loads', async () => {
+  const calls = stubFetch({ user: [user(1, 'alice')] })
+  const el = new UserTable()
+  document.body.appendChild(el)
+  await el.updateComplete
+  assert.equal(calls.filter((c) => c.url.includes('/user?')).length, 0)
+
+  el.gid = 5
+  await el.updateComplete
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.match(calls.find((c) => c.url.includes('/user?')).url, /gid=5/)
 })

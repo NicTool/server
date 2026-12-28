@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './coverage.js'
 
 const json = (route, body) =>
   route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) })
@@ -14,6 +14,20 @@ test.describe('logged out', () => {
     await expect(page.locator('#mainTabs')).toBeHidden()
     await expect(page.locator('#profileMenu')).toBeHidden()
     await expect(page.locator('#logout_button')).toBeHidden()
+  })
+
+  test('the logged-out page asks the API for no zones, nameservers or users', async ({
+    page,
+  }) => {
+    const asked = []
+    await page.route('**/nt/config', (r) => json(r, {}))
+    await page.route(/\/api\//, (r) => {
+      asked.push(new URL(r.request().url()).pathname)
+      return json(r, {})
+    })
+    await page.goto('/')
+    await expect(page.locator('#login_div')).toBeVisible()
+    expect(asked.filter((p) => /^\/api\/(zone|nameserver|user)\b/.test(p))).toEqual([])
   })
 
   test('an expired token falls back to the login form, still without menus', async ({
@@ -62,6 +76,118 @@ test.describe('logged out', () => {
     await expect(page.locator('#login_div')).toBeHidden()
     await expect(page.locator('#mainTabs')).toBeVisible()
     await expect(page.locator('#profileMenu')).toBeVisible()
+  })
+})
+
+test.describe('session', () => {
+  async function mockLoggedInApi(page) {
+    await page.route('**/nt/config', (r) => json(r, {}))
+    await page.route(/\/api\/setup/, (r) => json(r, { setup: { needed: false } }))
+    await page.route(/\/api\/group\?/, (r) => json(r, { group: [] }))
+    await page.route(/\/api\/group\/\d+/, (r) =>
+      json(r, { group: { id: 1, name: 'Test', parent_gid: 0 } }),
+    )
+    await page.route(/\/api\/nameserver/, (r) => json(r, { nameserver: [] }))
+    await page.route(/\/api\/user(\?|$)/, (r) => json(r, { user: [] }))
+    await page.route(/\/api\/zone\?/, (r) =>
+      json(r, {
+        zone: [],
+        meta: { pagination: { total: 0, filtered: 0, limit: 50, offset: 0 } },
+      }),
+    )
+  }
+  const token = async (page) =>
+    (await page.context().cookies()).find((c) => c.name === 'nt-token')?.value
+
+  test('the login form posts the credentials and keeps the token', async ({ page }) => {
+    await mockLoggedInApi(page)
+    const posts = []
+    await page.route(/\/api\/session/, (r) => {
+      if (r.request().method() !== 'POST') return r.fallback()
+      posts.push(r.request().postDataJSON())
+      return json(r, {
+        session: { token: 'fresh-token' },
+        user: { id: 1, username: 'admin' },
+        group: { id: 1, name: 'Test' },
+      })
+    })
+
+    await page.goto('/')
+    await page.locator('#username').fill(' admin ')
+    await page.locator('#password').fill('s3cret pass')
+    await page.locator('#login_form_submit').click()
+
+    await expect(page.locator('#mainTabs')).toBeVisible()
+    await expect(page.locator('#login_div')).toBeHidden()
+    expect(posts).toEqual([{ username: 'admin', password: 's3cret pass' }])
+    expect(await token(page)).toBe('fresh-token')
+  })
+
+  test("a refused login shows the API's message", async ({ page }) => {
+    await mockLoggedInApi(page)
+    await page.route(/\/api\/session/, (r) =>
+      r.request().method() === 'POST'
+        ? r.fulfill({
+            status: 401,
+            contentType: 'application/json',
+            body: JSON.stringify({ error: 'Unauthorized', message: 'Invalid login' }),
+          })
+        : r.fallback(),
+    )
+
+    await page.goto('/')
+    await page.locator('#username').fill('admin')
+    await page.locator('#password').fill('wrong')
+    await page.locator('#login_form_submit').click()
+
+    await expect(page.locator('#loginErrors')).toHaveText('Invalid login')
+    await expect(page.locator('#login_div')).toBeVisible()
+    await expect(page.locator('#login_form_submit')).toBeEnabled()
+    expect(await token(page)).toBeUndefined()
+  })
+
+  test('an unreachable API says so on the login form', async ({ page }) => {
+    await mockLoggedInApi(page)
+    await page.route(/\/api\/session/, (r) =>
+      r.request().method() === 'POST' ? r.abort('connectionrefused') : r.fallback(),
+    )
+
+    await page.goto('/')
+    await page.locator('#username').fill('admin')
+    await page.locator('#password').fill('pass')
+    await page.locator('#login_form_submit').click()
+
+    await expect(page.locator('#loginErrors')).toHaveText(
+      'Login failed: the server could not be reached.',
+    )
+  })
+
+  test('logout ends the session and shows the login form', async ({ page }) => {
+    await page
+      .context()
+      .addCookies([
+        { name: 'nt-token', value: 'test-token', url: 'http://localhost:5175' },
+      ])
+    await mockLoggedInApi(page)
+    const methods = []
+    await page.route(/\/api\/session/, (r) => {
+      methods.push(r.request().method())
+      if (r.request().method() === 'DELETE') return json(r, {})
+      return json(r, {
+        user: { id: 1, username: 'admin' },
+        group: { id: 1, name: 'Test' },
+      })
+    })
+
+    await page.goto('/')
+    await expect(page.locator('#mainTabs')).toBeVisible()
+    await page.locator('#profileMenu .dropdown-toggle').click()
+    await page.locator('#logout_button').click()
+
+    await expect(page.locator('#login_div')).toBeVisible()
+    await expect(page.locator('#mainTabs')).toBeHidden()
+    expect(methods).toEqual(['GET', 'DELETE'])
+    expect(await token(page)).toBeUndefined()
   })
 })
 

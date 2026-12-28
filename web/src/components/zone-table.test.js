@@ -44,12 +44,12 @@ function stubFetch(store) {
     if (m && opts.method === 'DELETE') {
       const z = store.zones.find((x) => x.id === Number(m[1]))
       if (z) z.deleted = true
-      return { json: async () => ({ zone: [] }) }
+      return { ok: true, json: async () => ({ zone: [] }) }
     }
     if (m && opts.method === 'PUT') {
       const z = store.zones.find((x) => x.id === Number(m[1]))
       if (z) z.deleted = false
-      return { json: async () => ({ zone: z ? [z] : [] }) }
+      return { ok: true, json: async () => ({ zone: z ? [z] : [] }) }
     }
     if (url.includes('/zone?')) {
       const q = new URL(url, 'http://x').searchParams
@@ -69,6 +69,7 @@ function stubFetch(store) {
         a.zone > b.zone ? dir : a.zone < b.zone ? -dir : 0,
       )
       return {
+        ok: true,
         json: async () => ({
           zone: list.slice(offset, offset + limit),
           meta: {
@@ -77,7 +78,7 @@ function stubFetch(store) {
         }),
       }
     }
-    return { json: async () => ({}) }
+    return { ok: true, json: async () => ({}) }
   }
   return calls
 }
@@ -218,6 +219,7 @@ test('sends Authorization: Bearer when .token is set (guards the 401 regression)
   globalThis.fetch = async (url, opts = {}) => {
     seen.push(opts.headers?.Authorization ?? null)
     return {
+      ok: true,
       json: async () => ({ zone: [], meta: { pagination: { total: 0, filtered: 0 } } }),
     }
   }
@@ -239,6 +241,7 @@ test('omits Authorization header when no token is set', async () => {
   globalThis.fetch = async (url, opts = {}) => {
     seen.push('Authorization' in (opts.headers ?? {}))
     return {
+      ok: true,
       json: async () => ({ zone: [], meta: { pagination: { total: 0, filtered: 0 } } }),
     }
   }
@@ -301,6 +304,7 @@ test('In zones mode searches records across all zones and shows the zone name', 
     calls.push(url)
     if (url.includes('/zone_record?')) {
       return {
+        ok: true,
         json: async () => ({
           zone_record: records,
           meta: { pagination: { total: 9999, filtered: records.length } },
@@ -308,8 +312,8 @@ test('In zones mode searches records across all zones and shows the zone name', 
       }
     }
     const m = url.match(/\/zone\/(\d+)/)
-    if (m) return { json: async () => ({ zone: [zones[Number(m[1])]] }) }
-    return { json: async () => ({ zone: [], meta: { pagination: {} } }) }
+    if (m) return { ok: true, json: async () => ({ zone: [zones[Number(m[1])]] }) }
+    return { ok: true, json: async () => ({ zone: [], meta: { pagination: {} } }) }
   }
 
   const el = new ZoneTable() // no gid, so only our explicit _load runs
@@ -336,14 +340,15 @@ test('In zones record hit opens the resolved zone', async () => {
   globalThis.fetch = async (url) => {
     if (url.includes('/zone_record?')) {
       return {
+        ok: true,
         json: async () => ({
           zone_record: records,
           meta: { pagination: { total: 1, filtered: 1 } },
         }),
       }
     }
-    if (/\/zone\/300/.test(url)) return { json: async () => ({ zone: [zone] }) }
-    return { json: async () => ({ zone: [], meta: { pagination: {} } }) }
+    if (/\/zone\/300/.test(url)) return { ok: true, json: async () => ({ zone: [zone] }) }
+    return { ok: true, json: async () => ({ zone: [], meta: { pagination: {} } }) }
   }
   const el = new ZoneTable()
   document.body.appendChild(el)
@@ -356,4 +361,76 @@ test('In zones record hit opens the resolved zone', async () => {
   el.addEventListener('zone-open-records', (e) => opened.push(e.detail.zone))
   el.querySelector('tr.zone-record-hit .zone-name-toggle').click()
   assert.deepEqual(opened, [zone])
+})
+
+const refuse = (status, body) => ({
+  ok: false,
+  status,
+  statusText: 'Internal Server Error',
+  json: async () => (body instanceof Error ? Promise.reject(body) : body),
+})
+
+test('waits for a group before it loads', async () => {
+  const calls = stubFetch(makeStore(3))
+  const el = new ZoneTable()
+  document.body.appendChild(el)
+  await el.updateComplete
+  assert.equal(calls.length, 0)
+
+  el.gid = 1
+  await el.updateComplete
+  assert.match(calls[0].url, /\/zone\?.*gid=1/)
+})
+
+test('a refused load shows the error, though its body is JSON', async () => {
+  stubFetch(makeStore(3))
+  const el = await mount()
+  globalThis.fetch = async () => refuse(500, { message: 'db down' })
+  await el._load()
+  await el.updateComplete
+  assert.match(el.textContent, /Failed to load zones/)
+  assert.equal(el.querySelectorAll('tbody tr.zone-row').length, 0)
+})
+
+test('a refused delete keeps the row and says so', async () => {
+  const store = makeStore(3)
+  stubFetch(store)
+  const el = await mount()
+  globalThis.fetch = async () => refuse(403, { message: 'not permitted' })
+  await el._deleteRecord(store.zones[0])
+  await el.updateComplete
+  assert.equal(el.querySelectorAll('tbody tr.zone-row').length, 3)
+  assert.match(el.textContent, /Delete failed/)
+})
+
+test('_api rejects with the message of a non-2xx response', async () => {
+  const el = new ZoneTable()
+  globalThis.fetch = async () => refuse(404, { message: 'zone not found' })
+  await assert.rejects(el._api('/zone/9'), /zone not found/)
+  globalThis.fetch = async () => refuse(502, new SyntaxError('not JSON'))
+  await assert.rejects(el._api('/zone/9'), /502 Internal Server Error/)
+})
+
+test("In zones lists a hit whose zone can't be read as #zid", async () => {
+  globalThis.fetch = async (url) => {
+    if (url.includes('/zone_record?')) {
+      return {
+        ok: true,
+        json: async () => ({
+          zone_record: [{ id: 1, zid: 404, owner: 'x', type: 'TXT', address: 'spf' }],
+          meta: { pagination: { total: 1, filtered: 1 } },
+        }),
+      }
+    }
+    if (/\/zone\/404$/.test(url)) return refuse(404, { message: 'not found' })
+    return { ok: true, json: async () => ({ zone: [], meta: { pagination: {} } }) }
+  }
+  const el = new ZoneTable()
+  document.body.appendChild(el)
+  el._toggleInZones({ target: { checked: true } })
+  el._search = 'spf'
+  await el._load()
+  await el.updateComplete
+  assert.equal(el._error, '')
+  assert.match(el.querySelector('tr.zone-record-hit').textContent, /#404/)
 })

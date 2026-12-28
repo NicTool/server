@@ -99,6 +99,10 @@ export class NtTableBase extends LitElement {
         ...opts.headers,
       },
     })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      throw new Error(body.message ?? `${res.status} ${res.statusText}`)
+    }
     return res.json()
   }
 
@@ -158,8 +162,7 @@ export class NtTableBase extends LitElement {
     if (this.confirmDeletes && !window.confirm(this._confirmDeleteText(item))) return
     this._deletingId = item.id
     try {
-      const res = await this._api(`${this._entityPath}/${item.id}`, { method: 'DELETE' })
-      if (res?.error) throw new Error(res.message ?? 'delete failed')
+      await this._api(`${this._entityPath}/${item.id}`, { method: 'DELETE' })
       // Drop the row in place so it collapses smoothly, instead of refetching
       // the page (which reflows the table and flashes in a replacement row).
       this._rows = this._rows.filter((r) => r.id !== item.id)
@@ -189,11 +192,10 @@ export class NtTableBase extends LitElement {
 
   async _restore(item) {
     try {
-      const res = await this._api(`${this._entityPath}/${item.id}`, {
+      await this._api(`${this._entityPath}/${item.id}`, {
         method: 'PUT',
         body: JSON.stringify({ deleted: false }),
       })
-      if (res?.error) throw new Error(res.message ?? 'restore failed')
       this._stepBackIfLast()
       await this._load()
       return true

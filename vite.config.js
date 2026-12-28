@@ -14,6 +14,8 @@ export default defineConfig({
   build: {
     outDir: r('./html/dist'),
     emptyOutDir: true,
+    // the e2e coverage report maps the bundle back to web/src through these
+    sourcemap: process.env.NT_COVERAGE ? 'inline' : false,
     lib: {
       entry: {
         'nictool-web': r('./web/src/main.js'),

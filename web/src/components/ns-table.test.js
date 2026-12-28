@@ -47,19 +47,19 @@ function stubFetch(store, runtime = null) {
     if (m && opts.method === 'DELETE') {
       const r = store.nameserver.find((x) => x.id === Number(m[1]))
       if (r) r.deleted = true
-      return { json: async () => ({ nameserver: [] }) }
+      return { ok: true, json: async () => ({ nameserver: [] }) }
     }
     if (m && opts.method === 'PUT') {
       const r = store.nameserver.find((x) => x.id === Number(m[1]))
       if (r) r.deleted = false
-      return { json: async () => ({ nameserver: r ? [r] : [] }) }
+      return { ok: true, json: async () => ({ nameserver: r ? [r] : [] }) }
     }
     if (url.includes('/nameserver?')) {
       const wantDeleted = new URL(url, 'http://x').searchParams.get('deleted') === 'true'
       const list = store.nameserver.filter((n) => Boolean(n.deleted) === wantDeleted)
-      return { json: async () => ({ nameserver: list }) }
+      return { ok: true, json: async () => ({ nameserver: list }) }
     }
-    return { json: async () => ({}) }
+    return { ok: true, json: async () => ({}) }
   }
   return calls
 }
@@ -244,4 +244,17 @@ test('row click and edit button emit ns-edit; create button emits ns-create', as
 
   el.querySelector('button.btn-outline-secondary').click() // + Create
   assert.equal(creates.length, 1)
+})
+
+test('waits for a group before it loads', async () => {
+  const calls = stubFetch({ nameserver: [ns(1, 'ns1.example.com.')] })
+  const el = new NsTable()
+  document.body.appendChild(el)
+  await el.updateComplete
+  assert.equal(calls.filter((c) => c.url.includes('/nameserver?')).length, 0)
+
+  el.gid = 5
+  await el.updateComplete
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.match(calls.find((c) => c.url.includes('/nameserver?')).url, /gid=5/)
 })

@@ -36,6 +36,7 @@
     "test:coverage": "node --test --experimental-test-coverage",
     "test:coverage:lcov": "mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
     "test:e2e": "playwright test",
+    "test:e2e:coverage": "NT_COVERAGE=1 vite build && NT_COVERAGE=1 playwright test --project=app",
     "versions": "npx npm-dep-mgr check",
     "versions:fix": "npx npm-dep-mgr update",
     "watch": "node --test --watch test/*.js",
@@ -76,11 +77,12 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
-    "@playwright/test": "^1.66.1",
     "jsdom": "^31.3.0",
     "lit": "^3.3.3",
+    "monocart-coverage-reports": "^3.3.3",
     "vite": "^8.4.6"
   }
 }

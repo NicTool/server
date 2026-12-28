@@ -5,6 +5,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Unreleased
 
 - change(configure): an upgrade adopts only a NicTool 2.43 database #23
+- fix(web): a NAPTR record's service takes text, not a number #24
+- fix(web): a failed login says why #24
+- fix(web): clearing a record's TTL in the editor no longer throws #24
+- fix(web): tables show an error when the API answers with an error status #24
+- fix(web): the zone, nameserver and user tables wait for a group to load #24
 
 ### [0.8.0] - 2026-12-27
 

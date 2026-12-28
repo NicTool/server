@@ -38,7 +38,7 @@ export class NsTable extends NtTableBase {
   }
 
   willUpdate(changed) {
-    if (changed.has('gid')) this._load()
+    if (this.gid != null && changed.has('gid')) this._load()
   }
 
   async _load() {

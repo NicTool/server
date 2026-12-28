@@ -50,24 +50,24 @@ function stubFetch(store) {
   const calls = []
   globalThis.fetch = async (url, opts = {}) => {
     calls.push({ url, method: opts.method ?? 'GET' })
-    if (url.includes('/zone/1/ns')) return { json: async () => ({ ns: [] }) }
+    if (url.includes('/zone/1/ns')) return { ok: true, json: async () => ({ ns: [] }) }
     const m = url.match(/\/zone_record\/(\d+)/)
     if (m && opts.method === 'DELETE') {
       const r = store.records.find((x) => x.id === Number(m[1]))
       if (r) r.deleted = true
-      return { json: async () => ({ zone_record: [] }) }
+      return { ok: true, json: async () => ({ zone_record: [] }) }
     }
     if (m && opts.method === 'PUT') {
       const r = store.records.find((x) => x.id === Number(m[1]))
       if (r) r.deleted = false
-      return { json: async () => ({ zone_record: r ? [r] : [] }) }
+      return { ok: true, json: async () => ({ zone_record: r ? [r] : [] }) }
     }
     if (url.includes('/zone_record?')) {
       const wantDeleted = new URL(url, 'http://x').searchParams.get('deleted') === 'true'
       const list = store.records.filter((r) => (wantDeleted ? r.deleted : !r.deleted))
-      return { json: async () => recordsPage(list) }
+      return { ok: true, json: async () => recordsPage(list) }
     }
-    return { json: async () => ({}) }
+    return { ok: true, json: async () => ({}) }
   }
   return calls
 }
