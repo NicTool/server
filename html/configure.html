@@ -302,10 +302,10 @@
             </div>
             <div id="upgrade-note" style="display: none; margin-top: 0.75rem">
               <p class="field-note">
-                An upgrade adopts the MySQL database from your existing NicTool 2.x
-                install. The data store below is locked to MySQL; its schema is probed as
-                soon as the connection succeeds. NicTool will never re-create tables in a
-                database that already has them.
+                An upgrade adopts the MySQL database from your existing NicTool 2.43
+                install; upgrade NicTool 2 to 2.43 first. The data store below is locked
+                to MySQL; its schema is probed as soon as the connection succeeds. NicTool
+                will never re-create tables in a database that already has them.
               </p>
               <div class="inline-row">
                 <button type="button" class="btn-toggle" id="detect-schema">
@@ -787,9 +787,14 @@
           } else if (!data.found) {
             _schemaFound = false
             note.textContent = 'Connected, but no NicTool schema found in that database'
+          } else if (!(parseFloat(data.version) >= 2.43)) {
+            _schemaFound = false
+            note.textContent =
+              `Found NicTool schema v${data.version ?? '?'}. Upgrade NicTool 2 to 2.43 ` +
+              '(its sql/upgrade.pl) first, then probe again'
           } else {
             _schemaFound = true
-            note.textContent = `Found NicTool schema${data.version ? ' v' + data.version : ''}`
+            note.textContent = `Found NicTool schema v${data.version}`
           }
           note.className = 'field-note ' + (_schemaFound ? 'ok' : 'err')
         } catch (err) {

@@ -114,7 +114,7 @@ test.describe('configurator flow', () => {
   }) => {
     await page.route('**/nt/detect-schema*', (route) =>
       route.fulfill({
-        json: { ok: true, found: true, version: '2.41', tables: ['nt_zone'] },
+        json: { ok: true, found: true, version: '2.43', tables: ['nt_zone'] },
       }),
     )
 
@@ -123,8 +123,26 @@ test.describe('configurator flow', () => {
     await page.fill('#db-dsn', 'mysql://nictool:pw@127.0.0.1:3306/nictool')
     await page.click('#detect-schema')
 
-    await expect(page.locator('#n-detect')).toContainText('2.41')
+    await expect(page.locator('#n-detect')).toContainText('2.43')
     await expect(page.locator('#btn-save')).toBeEnabled()
+  })
+
+  test('a database older than 2.43 asks for the NicTool 2 upgrade first', async ({
+    page,
+  }) => {
+    await page.route('**/nt/detect-schema*', (route) =>
+      route.fulfill({
+        json: { ok: true, found: true, version: '2.42', tables: ['nt_zone'] },
+      }),
+    )
+
+    await page.goto('/configure.html')
+    await page.selectOption('#install-type', 'upgrade')
+    await page.fill('#db-dsn', 'mysql://nictool:pw@127.0.0.1:3306/nictool')
+    await page.click('#detect-schema')
+
+    await expect(page.locator('#n-detect')).toContainText('Upgrade NicTool 2 to 2.43')
+    await expect(page.locator('#btn-save')).toBeDisabled()
   })
 
   test('an empty database fails the probe and keeps save blocked', async ({ page }) => {
@@ -304,7 +322,7 @@ test.describe('configurator flow', () => {
     let probes = 0
     await page.route('**/nt/detect-schema*', (route) => {
       probes++
-      route.fulfill({ json: { ok: true, found: true, version: '2.41' } })
+      route.fulfill({ json: { ok: true, found: true, version: '2.43' } })
     })
 
     await page.goto('/configure.html')
@@ -312,7 +330,7 @@ test.describe('configurator flow', () => {
     // No click on the probe button — the connection check drives it.
     await page.fill('#db-dsn', 'mysql://nictool:pw@127.0.0.1:3306/nictool')
 
-    await expect(page.locator('#n-detect')).toContainText('2.41')
+    await expect(page.locator('#n-detect')).toContainText('2.43')
     await expect(page.locator('#btn-save')).toBeEnabled()
     expect(probes).toBe(1)
   })
@@ -423,7 +441,7 @@ test.describe('configurator flow', () => {
     })
     await page.route('**/nt/detect-schema*', (route) =>
       route.fulfill({
-        json: { ok: true, found: true, version: '2.41', tables: ['nt_zone'] },
+        json: { ok: true, found: true, version: '2.43', tables: ['nt_zone'] },
       }),
     )
 

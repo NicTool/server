@@ -19,7 +19,13 @@ import {
   writeBootstrap,
 } from './lib/config.js'
 import { issueApiCertificate, subjectAltName } from './lib/api-tls.js'
-import { parseMysqlDsn, setupConnection, withServerKey } from './lib/mysql-setup.js'
+import {
+  dbVersion,
+  parseMysqlDsn,
+  setupConnection,
+  upgradeRefusal,
+  withServerKey,
+} from './lib/mysql-setup.js'
 import { apiTarget, certificateHint, remoteGet, remoteRequest } from './lib/remote-api.js'
 
 // .pathname is drive-relative on Windows ("/D:/a/server")
@@ -630,6 +636,13 @@ async function saveConfig(req, res, ctx) {
     return respond(res, 400, 'application/json', JSON.stringify({ error: invalid }))
   }
 
+  if (submitted.install === 'upgrade') {
+    const refusal = await upgradeRefusal(submitted.store)
+    if (refusal) {
+      return respond(res, 409, 'application/json', JSON.stringify({ error: refusal }))
+    }
+  }
+
   const mode = normalizeApiMode(submitted.api?.mode)
   const config = {
     configured: true,
@@ -745,16 +758,8 @@ async function detectSchema(req, res) {
       const tables = await findNicToolTables(conn, cfg.database)
       if (!tables.length) return { ok: true, found: false, tables: [] }
 
-      let version = null
-      try {
-        const [rows] = await conn.query(
-          "SELECT option_value AS v FROM nt_options WHERE option_name = 'db_version'",
-        )
-        version = rows[0]?.v ?? null
-      } catch {
-        /* nt_zone without nt_options — still an existing install */
-      }
-      return { ok: true, found: true, version, tables }
+      // nt_zone without nt_options is still an existing install
+      return { ok: true, found: true, version: await dbVersion(conn), tables }
     })
     respond(res, 200, 'application/json', JSON.stringify(result))
   } catch (err) {
@@ -766,10 +771,10 @@ async function detectSchema(req, res) {
 /**
  * Create the NicTool schema in an empty database.
  *
- * sql/*.sql is idempotent (CREATE TABLE IF NOT EXISTS / INSERT IGNORE) and the
- * destructive cleanup lives in sql/upgrade/, which is not applied here. The
- * refusal below is the second line of defence: adopting an existing database is
- * the upgrade path's job, not the installer's. There is deliberately no override.
+ * sql/*.sql is idempotent (CREATE TABLE IF NOT EXISTS / INSERT IGNORE). The
+ * refusal below is the second line of defence: an existing database is upgraded
+ * by NicTool 2.43's sql/upgrade.pl, then adopted. There is deliberately no
+ * override.
  */
 async function initSchema(req, res) {
   let body

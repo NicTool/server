@@ -72,7 +72,8 @@ async function tablesIn(dsn) {
   }
 }
 
-let skip = tls ? false : 'openssl not available to generate a test cert'
+const noServer = tls ? false : 'openssl not available to generate a test cert'
+let skip = noServer
 let populated = []
 
 if (!skip) {
@@ -89,7 +90,7 @@ if (!skip) {
 let server, base
 
 before(async () => {
-  if (skip) return
+  if (noServer) return
   process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
 
   const { startServer } = await import(new URL('../index.js', import.meta.url))
@@ -190,3 +191,39 @@ test('POST /nt/init-schema requires a dsn', { skip }, async () => {
 
   assert.equal(res.status, 400)
 })
+
+async function saveUpgrade(store) {
+  return fetch(`${base}/nt/config`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ install: 'upgrade', api: { mode: 'in_process' }, store }),
+  })
+}
+
+test(
+  'POST /nt/config refuses an upgrade without a MySQL store',
+  { skip: noServer },
+  async () => {
+    const res = await saveUpgrade({ type: 'json', path: path.join(tmp, 'store') })
+    assert.equal(res.status, 409)
+    assert.match((await res.json()).error, /MySQL database/)
+  },
+)
+
+test(
+  'POST /nt/config refuses to adopt a database older than 2.43',
+  { skip },
+  async (t) => {
+    const conn = await mysql.createConnection(DSN)
+    const [rows] = await conn.query(
+      "SELECT option_value AS v FROM nt_options WHERE option_name = 'db_version'",
+    )
+    await conn.end()
+    if (parseFloat(rows[0]?.v) >= 2.43) return t.skip('test database is already 2.43')
+
+    const res = await saveUpgrade({ type: 'mysql', dsn: DSN })
+    assert.equal(res.status, 409)
+    assert.match((await res.json()).error, /Upgrade NicTool 2 to 2\.43/)
+    assert.equal(fs.existsSync(path.join(tmp, 'etc', 'nictool.json')), false)
+  },
+)
