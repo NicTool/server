@@ -15,6 +15,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - fix(web): the record editor's first Save click is no longer lost #27
 - fix(server): refuse a request body over 1 MiB with 413 #27
 - fix(server): the generated TLS key is readable only by its owner #27
+- fix(nameservers): a nameserver added in the UI starts without a restart #29
+- fix(axfr): secondaries running elsewhere may transfer their zones #29
+- fix(axfr): saving the configurator again no longer leaves the old listener #29
+- fix(nameservers): refuse DNSSEC on PowerDNS, which nothing here secures yet #29
 - fix(web): a stale or unreachable session shows the login form #30
 - fix(server): listen on every interface; NICTOOL_BIND_HOST narrows it #28
 - fix(server): a fallback HTTPS port is kept across restarts #28

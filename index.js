@@ -79,6 +79,7 @@ export async function startServer({
   startApi = null,
   stopApi = null,
   supervisor = null,
+  onNameserversChanged = null,
 }) {
   // ctx is mutated as services start/stop
   const ctx = {
@@ -94,6 +95,7 @@ export async function startServer({
     startApi,
     stopApi,
     supervisor,
+    onNameserversChanged,
   }
 
   // An API started before us came up on the api.json already on disk.
@@ -944,10 +946,15 @@ function apiPathFor(url) {
 
 // A MySQL source can't see a write, so the nameservers publish when told.
 const ZONE_DATA_PATH = /^\/(?:zone|zone_record|nameserver)(?:[/?]|$)/
+const NAMESERVER_PATH = /^\/nameserver(?:[/?]|$)/
 
 function noteZoneWrite(ctx, method, apiPath, status) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return
   if (status < 200 || status >= 300 || !ZONE_DATA_PATH.test(apiPath)) return
+  // The supervisor builds each nameserver once, from the records it started with.
+  if (NAMESERVER_PATH.test(apiPath) && ctx.onNameserversChanged) {
+    return ctx.onNameserversChanged()
+  }
   ctx.supervisor?.notifyZoneChanged({ source: 'api', method, path: apiPath })
 }
 
