@@ -54,6 +54,7 @@ export class ZoneTable extends NtTableBase {
   }
 
   willUpdate(changed) {
+    if (this.gid == null) return
     if (changed.has('gid') || changed.has('includeSubgroups')) {
       this._page = 1
       this._load()
@@ -124,7 +125,8 @@ export class ZoneTable extends NtTableBase {
     if (!missing.length) return
     await Promise.all(
       missing.map(async (zid) => {
-        const res = await this._api(`/zone/${zid}`)
+        // A zone the user can't read answers 404; its hits still list, as #zid.
+        const res = await this._api(`/zone/${zid}`).catch(() => null)
         const z = Array.isArray(res?.zone) ? res.zone[0] : res?.zone
         this._zoneCache.set(zid, z ?? null)
       }),

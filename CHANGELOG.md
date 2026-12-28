@@ -8,6 +8,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - fix(web): a NAPTR record's service takes text, not a number #24
 - fix(web): a failed login says why #24
 - fix(web): clearing a record's TTL in the editor no longer throws #24
+- fix(web): tables show an error when the API answers with an error status #24
+- fix(web): the zone table no longer loads before it knows the group #24
 
 ### [0.8.0] - 2026-12-27
 

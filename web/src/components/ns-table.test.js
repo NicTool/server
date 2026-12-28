@@ -47,19 +47,19 @@ function stubFetch(store, runtime = null) {
     if (m && opts.method === 'DELETE') {
       const r = store.nameserver.find((x) => x.id === Number(m[1]))
       if (r) r.deleted = true
-      return { json: async () => ({ nameserver: [] }) }
+      return { ok: true, json: async () => ({ nameserver: [] }) }
     }
     if (m && opts.method === 'PUT') {
       const r = store.nameserver.find((x) => x.id === Number(m[1]))
       if (r) r.deleted = false
-      return { json: async () => ({ nameserver: r ? [r] : [] }) }
+      return { ok: true, json: async () => ({ nameserver: r ? [r] : [] }) }
     }
     if (url.includes('/nameserver?')) {
       const wantDeleted = new URL(url, 'http://x').searchParams.get('deleted') === 'true'
       const list = store.nameserver.filter((n) => Boolean(n.deleted) === wantDeleted)
-      return { json: async () => ({ nameserver: list }) }
+      return { ok: true, json: async () => ({ nameserver: list }) }
     }
-    return { json: async () => ({}) }
+    return { ok: true, json: async () => ({}) }
   }
   return calls
 }

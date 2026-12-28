@@ -319,8 +319,8 @@ test.describe('zone table filters and search', () => {
     urls.length = 0
     await page.reload()
     await expect(rows(page)).toHaveCount(3)
-    const scoped = urls.find((u) => u.get('gid') === '1')
-    expect(scoped.get('include_subgroups')).toBe('true')
+    expect(urls.map((u) => u.get('gid'))).toEqual(['1'])
+    expect(urls[0].get('include_subgroups')).toBe('true')
     await expect(page.locator('#zoneTable .nt-subgroups')).toBeChecked()
   })
 
@@ -415,6 +415,19 @@ test.describe('zone table filters and search', () => {
     await header.click()
     await expect(header).toHaveAttribute('aria-sort', 'descending')
     await expect.poll(() => urls.at(-1).get('sort_dir')).toBe('desc')
+  })
+
+  test('an error status shows as an error, though its body is JSON', async ({ page }) => {
+    await setupApp(page, makeStore(3))
+    await page.route(/\/api\/zone\?/, (r) =>
+      r.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ statusCode: 500, message: 'db down' }),
+      }),
+    )
+    await search(page).fill('z00')
+    await expect(table(page)).toContainText('Failed to load zones')
   })
 
   test('a failed load or record search says which', async ({ page }) => {
