@@ -90,8 +90,10 @@ if (useTLS) {
 }
 
 // The cert hostname's DNS can name addresses this host no longer has, so
-// listen on every interface unless told otherwise.
-const bindHost = process.env.NICTOOL_BIND_HOST || null
+// listen on every interface unless told otherwise. A localhost certificate
+// means a local-only server.
+const bindHost =
+  process.env.NICTOOL_BIND_HOST || (host === 'localhost' ? 'localhost' : null)
 
 // ---------------------------------------------------------------------------
 // NicTool bootstrap config (nictool.json)
