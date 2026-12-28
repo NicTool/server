@@ -221,24 +221,16 @@ function onLoad() {
     url: `${API_URI}/session`,
   })
     .then((response) => {
-      console.log('GET /session response', response)
-      console.log(response)
-      if (response?.error) {
-        switch (response.message) {
-          case 'Token expired':
-          case 'Token maximum age exceeded':
-            Cookie.delete('nt-token')
-            showLogin()
-            break
-          default:
-            console.error(response.message)
-            break
-        }
-      }
-      if (response?.user?.id) onLoggedIn(response)
+      if (response?.user?.id) return onLoggedIn(response)
+      // Expired, revoked, or signed with a key since rotated: the token is spent.
+      Cookie.delete('nt-token')
+      showLogin()
     })
-    .catch((error) => {
+    .catch(async (error) => {
       console.error('Error fetching session:', error)
+      await showLogin()
+      document.getElementById('loginErrors').textContent =
+        'The server could not be reached. Try again shortly.'
     })
 }
 

@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - fix(web): the record editor's first Save click is no longer lost #27
 - fix(server): refuse a request body over 1 MiB with 413 #27
 - fix(server): the generated TLS key is readable only by its owner #27
+- fix(web): a stale or unreachable session shows the login form #30
 
 ### [0.8.0] - 2026-12-27
 
