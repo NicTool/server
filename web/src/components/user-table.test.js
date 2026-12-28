@@ -198,3 +198,16 @@ test('your own row needs self_write to edit and has no delete', async () => {
   await el.updateComplete
   assert.deepEqual(buttons(el), [['edit'], []])
 })
+
+test('waits for a group before it loads', async () => {
+  const calls = stubFetch({ user: [user(1, 'alice')] })
+  const el = new UserTable()
+  document.body.appendChild(el)
+  await el.updateComplete
+  assert.equal(calls.filter((c) => c.url.includes('/user?')).length, 0)
+
+  el.gid = 5
+  await el.updateComplete
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  assert.match(calls.find((c) => c.url.includes('/user?')).url, /gid=5/)
+})

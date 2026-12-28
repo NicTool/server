@@ -16,6 +16,20 @@ test.describe('logged out', () => {
     await expect(page.locator('#logout_button')).toBeHidden()
   })
 
+  test('the logged-out page asks the API for no zones, nameservers or users', async ({
+    page,
+  }) => {
+    const asked = []
+    await page.route('**/nt/config', (r) => json(r, {}))
+    await page.route(/\/api\//, (r) => {
+      asked.push(new URL(r.request().url()).pathname)
+      return json(r, {})
+    })
+    await page.goto('/')
+    await expect(page.locator('#login_div')).toBeVisible()
+    expect(asked.filter((p) => /^\/api\/(zone|nameserver|user)\b/.test(p))).toEqual([])
+  })
+
   test('an expired token falls back to the login form, still without menus', async ({
     page,
   }) => {
