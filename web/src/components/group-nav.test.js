@@ -177,3 +177,40 @@ test('refreshGroup shows a new name and keeps the tree', async () => {
   assert.ok(linkTexts(el).includes('Renamed'))
   assert.equal(linkTexts(el).length, before)
 })
+
+test('offers a subgroup of the current group, when allowed', async () => {
+  stubFetch()
+  const el = await mount(5)
+  assert.equal(el.querySelector('.nt-group-create-btn'), null)
+
+  el.canCreate = true
+  await el.updateComplete
+  const created = []
+  el.addEventListener('group-create', (e) => created.push(e.detail.parentId))
+  el.querySelector('.nt-group-create-btn').click()
+  assert.deepEqual(created, [5])
+})
+
+test('refreshChildren shows a new subgroup, expanded', async () => {
+  stubFetch()
+  const el = await mount(5)
+  GROUPS[11] = { id: 11, name: 'new.example', parent_gid: 2 }
+  CHILDREN[2] = [11]
+  try {
+    await el.refreshChildren(2)
+    await el.updateComplete
+    assert.ok(linkTexts(el).includes('new.example'))
+    assert.equal(el._nodes.get(2).expanded, true)
+  } finally {
+    delete GROUPS[11]
+    CHILDREN[2] = []
+  }
+})
+
+test('refreshChildren ignores a group it has not loaded', async () => {
+  const calls = stubFetch()
+  const el = await mount(5)
+  const before = calls.length
+  await el.refreshChildren(99)
+  assert.equal(calls.length, before)
+})
