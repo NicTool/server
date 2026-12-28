@@ -117,7 +117,7 @@ function setRRTypePlaceholders(type) {
     if (el) {
       el.placeholder = String(val)
       const helpEl = document.getElementById(`zrEdit${rr.ucFirst(field)}Help`)
-      if (helpEl && !helpEl.textContent) helpEl.textContent = `e.g. ${val}`
+      if (helpEl && !helpEl.textContent) setHint(helpEl, `e.g. ${val}`)
     }
   }
 }
@@ -1650,11 +1650,22 @@ function getRdataInput(field, value = '', rr, placeholder = ' ') {
 
 const TTL_HELP = 'Blank inherits the zone TTL.'
 
+function setHint(helpEl, hint) {
+  helpEl.dataset.hint = hint
+  helpEl.textContent = hint
+}
+
+// change fires on the blur of a click on Save, so a hint that vanished then
+// would shift Save from under the pointer and lose the click.
+function restoreHint(helpEl) {
+  helpEl.textContent = helpEl.dataset.hint ?? ''
+}
+
 function changeRDataField(name, rr, event) {
   if (name === 'ttl' && `${event.target.value ?? ''}`.trim() === '') {
     rr.set('ttl', undefined)
     event.target.classList.remove('is-valid', 'is-invalid')
-    document.getElementById('zrEditTtlHelp').textContent = TTL_HELP
+    restoreHint(document.getElementById('zrEditTtlHelp'))
     return
   }
 
@@ -1671,7 +1682,7 @@ function changeRDataField(name, rr, event) {
     rr[`set${rr.ucFirst(name)}`](value)
     event.target.classList.add('is-valid')
     event.target.classList.remove('is-invalid')
-    help.textContent = ''
+    restoreHint(help)
   } catch (error) {
     // console.error(error);
     if (name === 'type') {
@@ -1701,7 +1712,7 @@ function populateZrEditRdata(rr, zr) {
 
     const helpEl = document.getElementById(`zrEdit${rr.ucFirst(f)}Help`)
     if (helpEl && !helpEl.textContent && canonical[f] !== undefined) {
-      helpEl.textContent = `e.g. ${canonical[f]}`
+      setHint(helpEl, `e.g. ${canonical[f]}`)
     }
 
     t.addEventListener('change', (event) => {
@@ -1774,7 +1785,7 @@ function editZoneRecord(zone, zr, rr) {
   const ttl = document.getElementById('zrEditTtl')
   ttl.classList.remove('is-valid', 'is-invalid')
   ttl.value = formatZoneRecordTtl(zr.ttl)
-  document.getElementById('zrEditTtlHelp').textContent = TTL_HELP
+  setHint(document.getElementById('zrEditTtlHelp'), TTL_HELP)
 
   const type = document.getElementById('zrEditType')
   type.classList.remove('is-valid', 'is-invalid')

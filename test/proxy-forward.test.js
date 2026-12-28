@@ -6,13 +6,26 @@ import os from 'node:os'
 import path from 'node:path'
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'nt-proxyfwd-'))
-let upstream, server, base, seen
+let upstream, server, base, seen, inProcess, inProcessBase
+let upstreamStatus = 200
+const changes = []
+const supervisor = { notifyZoneChanged: (detail) => changes.push(detail) }
+const apiServer = {
+  inject: async ({ payload }) => ({
+    statusCode: upstreamStatus,
+    headers: { 'content-type': 'application/json' },
+    rawPayload: Buffer.from(JSON.stringify({ length: payload?.length ?? 0 })),
+  }),
+}
 
 before(async () => {
   upstream = http.createServer((req, res) => {
     seen = req.headers
-    res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end('{}')
+    req.resume()
+    req.on('end', () => {
+      res.writeHead(upstreamStatus, { 'Content-Type': 'application/json' })
+      res.end('{}')
+    })
   })
   await new Promise((r) => upstream.listen(0, '127.0.0.1', r))
 
@@ -23,13 +36,26 @@ before(async () => {
     port: 0,
     nicConfig: { configured: true, api: { mode: 'tcp' } },
     apiRemoteUrl: `http://127.0.0.1:${upstream.address().port}`,
+    supervisor,
   })
   base = `http://127.0.0.1:${server.address().port}`
+
+  inProcess = await startServer({
+    configDir: tmp,
+    host: '127.0.0.1',
+    port: 0,
+    nicConfig: { configured: true, api: { mode: 'in_process' } },
+    apiServer,
+    supervisor,
+  })
+  inProcessBase = `http://127.0.0.1:${inProcess.address().port}`
 })
 
 after(async () => {
   await Promise.all(
-    [server, upstream].filter(Boolean).map((s) => new Promise((r) => s.close(r))),
+    [server, inProcess, upstream]
+      .filter(Boolean)
+      .map((s) => new Promise((r) => s.close(r))),
   )
   fs.rmSync(tmp, { recursive: true, force: true })
 })
@@ -37,4 +63,54 @@ after(async () => {
 test("tells the API the client's address, not the one the client claims", async () => {
   await fetch(`${base}/api/session`, { headers: { 'X-Forwarded-For': '192.0.2.66' } })
   assert.equal(seen['x-forwarded-for'], '127.0.0.1')
+})
+
+for (const [mode, at] of [
+  ['remote', () => base],
+  ['in-process', () => inProcessBase],
+]) {
+  test(`tells the nameservers of a zone write through the ${mode} API`, async () => {
+    const call = (method, url, status = 200) => {
+      upstreamStatus = status
+      return fetch(`${at()}/api${url}`, {
+        method,
+        body: method === 'GET' ? undefined : '{}',
+      })
+    }
+    changes.length = 0
+    await call('GET', '/zone/1')
+    await call('PUT', '/zone/1', 400)
+    await call('POST', '/session')
+    await call('POST', '/zone_record')
+    await call('DELETE', '/zone/1?deleted=false')
+    await call('PUT', '/nameserver/2')
+    upstreamStatus = 200
+    assert.deepEqual(
+      changes.map(({ method, path }) => `${method} ${path}`),
+      ['POST /zone_record', 'DELETE /zone/1?deleted=false', 'PUT /nameserver/2'],
+    )
+  })
+}
+
+test('refuses a request body over 1 MiB to the in-process API', async () => {
+  const big = 'x'.repeat(1024 * 1024 + 1)
+  const res = await fetch(`${inProcessBase}/api/zone`, { method: 'POST', body: big })
+  assert.equal(res.status, 413)
+  const ok = await fetch(`${inProcessBase}/api/zone`, {
+    method: 'POST',
+    body: big.slice(1),
+  })
+  assert.deepEqual([ok.status, (await ok.json()).length], [200, 1024 * 1024])
+})
+
+test('refuses a chunked body once it passes 1 MiB', async () => {
+  const chunk = Buffer.alloc(256 * 1024, 'x')
+  const res = await new Promise((resolve, reject) => {
+    const req = http.request(`${inProcessBase}/api/zone`, { method: 'POST' }, resolve)
+    req.on('error', reject)
+    for (let i = 0; i < 5; i++) req.write(chunk)
+    req.end()
+  })
+  res.resume()
+  assert.equal(res.statusCode, 413)
 })

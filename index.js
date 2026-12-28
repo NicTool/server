@@ -170,7 +170,7 @@ async function handleRequest(req, res, ctx) {
 
     const apiPath = apiPathFor(url)
     if (apiPath) {
-      if (ctx.apiServer) return await forwardToAPI(req, res, ctx.apiServer, apiPath)
+      if (ctx.apiServer) return await forwardToAPI(req, res, ctx, apiPath)
       // Must be awaited: `return promise` inside try/catch escapes the catch.
       if (ctx.apiRemoteUrl) return await forwardToRemote(req, res, ctx, apiPath)
     }
@@ -180,6 +180,10 @@ async function handleRequest(req, res, ctx) {
 
     respond(res, 404, 'application/json', JSON.stringify({ error: `Not Found ${url}` }))
   } catch (err) {
+    if (err instanceof BodyTooLarge) {
+      res.writeHead(413, { 'Content-Type': 'application/json', Connection: 'close' })
+      return res.end(JSON.stringify({ error: err.message }))
+    }
     console.error(err)
     respond(
       res,
@@ -937,7 +941,16 @@ function apiPathFor(url) {
   return null
 }
 
-async function forwardToAPI(req, res, hapiServer, apiPath) {
+// A MySQL source can't see a write, so the nameservers publish when told.
+const ZONE_DATA_PATH = /^\/(?:zone|zone_record|nameserver)(?:[/?]|$)/
+
+function noteZoneWrite(ctx, method, apiPath, status) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(method)) return
+  if (status < 200 || status >= 300 || !ZONE_DATA_PATH.test(apiPath)) return
+  ctx.supervisor?.notifyZoneChanged({ source: 'api', method, path: apiPath })
+}
+
+async function forwardToAPI(req, res, ctx, apiPath) {
   const forwardHeaders = {}
   for (const hdr of ['authorization', 'content-type', 'accept']) {
     if (req.headers[hdr]) forwardHeaders[hdr] = req.headers[hdr]
@@ -949,7 +962,7 @@ async function forwardToAPI(req, res, hapiServer, apiPath) {
     if (body) payload = body
   }
 
-  const result = await hapiServer.inject({
+  const result = await ctx.apiServer.inject({
     method: req.method,
     url: apiPath,
     headers: forwardHeaders,
@@ -961,6 +974,7 @@ async function forwardToAPI(req, res, hapiServer, apiPath) {
     'Content-Type': result.headers['content-type'] ?? 'application/json',
   })
   res.end(result.rawPayload)
+  noteZoneWrite(ctx, req.method, apiPath, result.statusCode)
 }
 
 /** Proxy /api/* to the remote API, streaming the request body. */
@@ -1009,6 +1023,7 @@ function forwardToRemote(req, res, ctx, apiPath) {
           'Content-Type': upRes.headers['content-type'] ?? 'application/json',
         })
         res.end(Buffer.concat(chunks))
+        noteZoneWrite(ctx, req.method, apiPath, upRes.statusCode)
         resolve()
       })
       upRes.on('error', fail)
@@ -1027,10 +1042,31 @@ function forwardToRemote(req, res, ctx, apiPath) {
 // Utilities
 // ---------------------------------------------------------------------------
 
+// Hapi's default payload limit, which the in-process API can't apply to a
+// body the server has already buffered.
+const MAX_BODY_BYTES = 1024 * 1024
+
+class BodyTooLarge extends Error {
+  constructor() {
+    super(`Request body exceeds ${MAX_BODY_BYTES} bytes`)
+  }
+}
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
+    const refuse = () => {
+      req.removeAllListeners('data')
+      req.resume()
+      reject(new BodyTooLarge())
+    }
+    if (Number(req.headers['content-length']) > MAX_BODY_BYTES) return refuse()
     const chunks = []
-    req.on('data', (chunk) => chunks.push(chunk))
+    let size = 0
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > MAX_BODY_BYTES) return refuse()
+      chunks.push(chunk)
+    })
     req.on('end', () => resolve(Buffer.concat(chunks).toString()))
     req.on('error', reject)
   })
