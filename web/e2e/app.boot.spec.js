@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './coverage.js'
 
 test.describe('app boot', () => {
   test('bundled app loads and shows the login screen', async ({ page }) => {

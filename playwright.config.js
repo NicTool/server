@@ -4,8 +4,12 @@ import { defineConfig } from '@playwright/test'
 //   components — Vite dev server serving the component playground (web/index.html)
 //   app        — static server serving the built UI (html/ + html/dist/app.js)
 // Network is mocked per-test where it matters.
+const coverage = Boolean(process.env.NT_COVERAGE)
+
 export default defineConfig({
   testDir: './web/e2e',
+  globalSetup: coverage ? './web/e2e/coverage-setup.js' : undefined,
+  globalTeardown: coverage ? './web/e2e/coverage-teardown.js' : undefined,
   webServer: [
     {
       command: 'npx vite --port 5174 --strictPort',

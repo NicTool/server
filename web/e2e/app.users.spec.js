@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './coverage.js'
 
 const json = (route, body) =>
   route.fulfill({ contentType: 'application/json', body: JSON.stringify(body) })
