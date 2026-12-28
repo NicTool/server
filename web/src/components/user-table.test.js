@@ -22,7 +22,7 @@ for (const k of [
   globalThis[k] = dom.window[k]
 }
 
-const { UserTable } = await import('./user-table.js')
+const { UserTable, groupChoices } = await import('./user-table.js')
 
 function user(id, username, extra = {}) {
   return {
@@ -70,7 +70,7 @@ async function mount() {
 }
 
 const usernames = (el) =>
-  [...el.querySelectorAll('tbody tr.user-row td:first-child')].map((td) =>
+  [...el.querySelectorAll('tbody tr.user-row td.user-username')].map((td) =>
     td.textContent.trim(),
   )
 
@@ -96,8 +96,8 @@ test('loads, sorts by username, and filters via search', async () => {
 test('renders the combined name column', async () => {
   stubFetch({ user: [user(1, 'alice', { first_name: 'Alice', last_name: 'Adams' })] })
   const el = await mount()
-  const cells = el.querySelectorAll('tbody tr.user-row td')
-  assert.equal(cells[1].textContent.trim(), 'Alice Adams')
+  const name = el.querySelector('tbody tr.user-row td.user-username + td')
+  assert.equal(name.textContent.trim(), 'Alice Adams')
 })
 
 test('delete shows an undo toast and undo restores', async () => {
@@ -144,7 +144,7 @@ test('row click and edit button emit user-edit; create emits user-create', async
   el.addEventListener('user-edit', (e) => edits.push(e.detail))
   el.addEventListener('user-create', () => creates.push(true))
 
-  el.querySelector('tbody tr.user-row td').click()
+  el.querySelector('tbody tr.user-row td.user-username').click()
   assert.equal(edits.length, 1)
   assert.equal(edits[0].user.id, 1)
 
@@ -178,7 +178,7 @@ test('offers only the actions the user may take', async () => {
 
   const edits = []
   el.addEventListener('user-edit', (e) => edits.push(e.detail))
-  el.querySelector('tbody tr.user-row td').click()
+  el.querySelector('tbody tr.user-row td.user-username').click()
   assert.equal(edits.length, 0)
 
   el._showDeleted = true
@@ -210,4 +210,194 @@ test('waits for a group before it loads', async () => {
   await el.updateComplete
   await new Promise((resolve) => setTimeout(resolve, 0))
   assert.match(calls.find((c) => c.url.includes('/user?')).url, /gid=5/)
+})
+
+test('groupChoices labels each group with its path, sorted', () => {
+  const groups = [
+    { id: 5, name: 'Acme', parent_gid: 1 },
+    { id: 7, name: 'Web', parent_gid: 5 },
+    { id: 6, name: 'Billing', parent_gid: 5 },
+    { id: 9, name: 'Orphan', parent_gid: 42 },
+  ]
+  assert.deepEqual(groupChoices(groups), [
+    { id: 5, label: 'Acme' },
+    { id: 6, label: 'Acme / Billing' },
+    { id: 7, label: 'Acme / Web' },
+    { id: 9, label: 'Orphan' },
+  ])
+})
+
+function stubBulk(store, refuse = {}) {
+  const calls = []
+  globalThis.fetch = async (url, opts = {}) => {
+    const method = opts.method ?? 'GET'
+    const body = opts.body ? JSON.parse(opts.body) : undefined
+    calls.push({ url, method, body })
+    const fail = (message) => ({
+      ok: false,
+      status: 403,
+      json: async () => ({ message }),
+    })
+    if (url.includes('/group?')) {
+      return { ok: true, json: async () => ({ group: store.group }) }
+    }
+    const m = url.match(/\/user\/(\d+)/)
+    if (m) {
+      const id = Number(m[1])
+      if (refuse[id]) return fail(refuse[id])
+      const r = store.user.find((x) => x.id === id)
+      if (method === 'DELETE') r.deleted = true
+      if (body?.gid) r.gid = body.gid
+      if (body?.deleted === false) r.deleted = false
+      return { ok: true, json: async () => ({ user: [r] }) }
+    }
+    const list = store.user.filter((u) => !u.deleted && u.gid === 5)
+    return { ok: true, json: async () => ({ user: list }) }
+  }
+  return calls
+}
+
+const bulkStore = () => ({
+  group: [
+    { id: 5, name: 'Acme', parent_gid: 1 },
+    { id: 6, name: 'Billing', parent_gid: 5 },
+  ],
+  user: [
+    user(1, 'alice', { gid: 5 }),
+    user(2, 'bob', { gid: 5 }),
+    user(3, 'carol', { gid: 5 }),
+  ],
+})
+
+async function select(el, ...ids) {
+  for (const id of ids) {
+    const box = el.querySelector(`tr[data-user-id="${id}"] .nt-user-select`)
+    box.checked = true
+    box.dispatchEvent(new window.Event('change'))
+  }
+  await el.updateComplete
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  await el.updateComplete
+}
+
+test('only other, live users can be selected; select-all takes the rows in view', async () => {
+  stubBulk(bulkStore())
+  const el = await mount()
+  el.selfId = 1
+  await el.updateComplete
+  assert.equal(el.querySelector('tr[data-user-id="1"] .nt-user-select'), null)
+  assert.equal(el.querySelectorAll('.nt-user-select').length, 2)
+  assert.equal(el.querySelector('.nt-user-bulk'), null)
+
+  el._search = 'bob'
+  await el.updateComplete
+  const all = el.querySelector('.nt-user-select-all')
+  all.checked = true
+  all.dispatchEvent(new window.Event('change'))
+  await el.updateComplete
+  assert.deepEqual([...el._selected], [2])
+
+  el._search = ''
+  await el.updateComplete
+  assert.match(el.querySelector('.nt-user-bulk').textContent, /1 user selected/)
+  assert.equal(el.querySelector('.nt-user-select-all').indeterminate, true)
+})
+
+test('a checkbox click does not open the edit pane', async () => {
+  stubBulk(bulkStore())
+  const el = await mount()
+  const edits = []
+  el.addEventListener('user-edit', (e) => edits.push(e.detail))
+  el.querySelector('tr[data-user-id="2"] .nt-user-select-cell').click()
+  assert.equal(edits.length, 0)
+})
+
+test('moves the selected users to the chosen group', async () => {
+  const store = bulkStore()
+  const calls = stubBulk(store)
+  const el = await mount()
+  await select(el, 2, 3)
+
+  const options = [...el.querySelectorAll('.nt-user-move-to option')].map(
+    (o) => o.textContent,
+  )
+  assert.deepEqual(options, ['Move to group…', 'Acme / Billing'])
+
+  el._moveTo = '6'
+  await el._moveChosen()
+  await el.updateComplete
+  const puts = calls.filter((c) => c.method === 'PUT')
+  assert.deepEqual(
+    puts.map((c) => [c.url, c.body]),
+    [
+      ['/api/user/2', { gid: 6 }],
+      ['/api/user/3', { gid: 6 }],
+    ],
+  )
+  assert.deepEqual(usernames(el), ['alice'])
+  assert.equal(el._notice.text, 'Moved 2 users to Acme / Billing')
+  assert.equal(el._selected.size, 0)
+})
+
+test('says which users the API refused to move, and why', async () => {
+  const store = bulkStore()
+  stubBulk(store, { 2: "you can't move yourself" })
+  const el = await mount()
+  await select(el, 2, 3)
+  el._moveTo = '6'
+  await el._moveChosen()
+  await el.updateComplete
+  assert.equal(el._error, "Moved 1 of 2 users. bob: you can't move yourself")
+  assert.deepEqual(usernames(el), ['alice', 'bob'])
+  assert.deepEqual([...el._selected], [2])
+})
+
+test('deletes the selected users, and undo restores them all', async () => {
+  const store = bulkStore()
+  const calls = stubBulk(store)
+  const el = await mount()
+  await select(el, 1, 3)
+
+  await el._deleteChosen()
+  await el.updateComplete
+  assert.deepEqual(usernames(el), ['bob'])
+  assert.equal(el._notice.text, 'Deleted 2 users')
+  assert.equal(el.querySelector('.nt-user-bulk'), null)
+
+  await el._undoDelete(el._notice.item)
+  await el.updateComplete
+  const restores = calls.filter((c) => c.method === 'PUT' && c.body?.deleted === false)
+  assert.equal(restores.length, 2)
+  assert.deepEqual(usernames(el), ['alice', 'bob', 'carol'])
+})
+
+test('a refused delete keeps that user listed and selected', async () => {
+  stubBulk(bulkStore(), { 3: 'not permitted' })
+  const el = await mount()
+  await select(el, 2, 3)
+  await el._deleteChosen()
+  await el.updateComplete
+  assert.deepEqual(usernames(el), ['alice', 'carol'])
+  assert.equal(el._error, 'Deleted 1 of 2 users. carol: not permitted')
+  assert.deepEqual([...el._selected], [3])
+})
+
+test('the bulk bar offers only what the user may do', async () => {
+  stubBulk(bulkStore())
+  const el = await mount()
+  el.permissions = { user_delete: true }
+  await el.updateComplete
+  await select(el, 2)
+  assert.equal(el.querySelector('.nt-user-move-to'), null)
+  assert.ok(el.querySelector('.nt-user-bulk-delete-btn'))
+
+  el.permissions = { user_write: true }
+  await el.updateComplete
+  assert.ok(el.querySelector('.nt-user-move-to'))
+  assert.equal(el.querySelector('.nt-user-bulk-delete-btn'), null)
+
+  el.permissions = {}
+  await el.updateComplete
+  assert.equal(el.querySelector('.nt-user-select-all'), null)
+  assert.equal(el.querySelector('.nt-user-select'), null)
 })

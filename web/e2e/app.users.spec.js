@@ -235,3 +235,77 @@ test.describe('user table', () => {
     await expect(hints).toBeHidden()
   })
 })
+
+test.describe('several users at once', () => {
+  async function setupBulk(page, store) {
+    await setupApp(page, store)
+    await page.route(/\/api\/group\?/, (r) =>
+      json(r, {
+        group: [
+          { id: 1, name: 'Test', parent_gid: 0 },
+          { id: 4, name: 'Support', parent_gid: 1 },
+        ],
+      }),
+    )
+    await page.route(/\/api\/user\/\d+$/, (r) => {
+      const body = r.request().postDataJSON()
+      if (!body?.gid) return r.fallback()
+      const id = Number(
+        r
+          .request()
+          .url()
+          .match(/\/user\/(\d+)/)[1],
+      )
+      const rec = store.user.find((u) => u.id === id)
+      rec.gid = body.gid
+      return json(r, { user: [rec] })
+    })
+    await page.route(/\/api\/user\?/, (r) => {
+      const wantDeleted =
+        new URL(r.request().url()).searchParams.get('deleted') === 'true'
+      const list = store.user.filter(
+        (u) => u.gid === 1 && Boolean(u.deleted) === wantDeleted,
+      )
+      return json(r, { user: list })
+    })
+  }
+
+  test('moves the selected users to another group', async ({ page }) => {
+    const store = makeStore()
+    await setupBulk(page, store)
+    await openUsersTab(page)
+
+    const table = page.locator('#userTable')
+    await expect(table.locator('tr[data-user-id="1"] .nt-user-select')).toHaveCount(0)
+    await table.locator('.nt-user-select-all').check()
+    await expect(table.locator('.nt-user-bulk')).toContainText('2 users selected')
+
+    await table.locator('.nt-user-move-to').selectOption({ label: 'Test / Support' })
+    await table.locator('.nt-user-move-btn').click()
+    await expect(table.locator('tbody tr.user-row')).toHaveCount(1)
+    await expect(page.getByRole('status')).toContainText(
+      'Moved 2 users to Test / Support',
+    )
+    expect(store.user.filter((u) => u.gid === 4).map((u) => u.username)).toEqual([
+      'bob',
+      'carol',
+    ])
+  })
+
+  test('deletes the selected users, and undo brings them back', async ({ page }) => {
+    await setupBulk(page, makeStore())
+    page.on('dialog', (d) => d.accept())
+    await openUsersTab(page)
+
+    const table = page.locator('#userTable')
+    const rows = table.locator('tbody tr.user-row')
+    await table.locator('tr[data-user-id="2"] .nt-user-select').check()
+    await table.locator('tr[data-user-id="3"] .nt-user-select').check()
+    await table.locator('.nt-user-bulk-delete-btn').click()
+    await expect(rows).toHaveCount(1)
+    await expect(page.getByRole('status')).toContainText('Deleted 2 users')
+
+    await table.locator('.nt-undo-btn').click()
+    await expect(rows).toHaveCount(3)
+  })
+})
