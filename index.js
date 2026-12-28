@@ -20,9 +20,10 @@ import {
 } from './lib/config.js'
 import { issueApiCertificate, subjectAltName } from './lib/api-tls.js'
 import {
+  dbVersion,
   parseMysqlDsn,
   setupConnection,
-  storeConnection,
+  upgradeRefusal,
   withServerKey,
 } from './lib/mysql-setup.js'
 import { apiTarget, certificateHint, remoteGet, remoteRequest } from './lib/remote-api.js'
@@ -726,32 +727,6 @@ async function withMysql(dsn, fn, opts = {}) {
     } catch {
       /* ignore */
     }
-  }
-}
-
-async function dbVersion(conn) {
-  try {
-    const [rows] = await conn.query(
-      "SELECT option_value AS v FROM nt_options WHERE option_name = 'db_version'",
-    )
-    return rows[0]?.v ?? null
-  } catch {
-    return null
-  }
-}
-
-async function upgradeRefusal(store) {
-  if (store.type !== 'mysql') return 'An upgrade adopts a NicTool 2 MySQL database'
-  let conn
-  try {
-    conn = await setupConnection(storeConnection(store))
-    const version = await dbVersion(conn)
-    if (parseFloat(version) >= 2.43) return null
-    return `Found NicTool schema v${version ?? '?'}. Upgrade NicTool 2 to 2.43 (its sql/upgrade.pl) first`
-  } catch (err) {
-    return err.code ? `${err.code}: ${err.message}` : err.message
-  } finally {
-    await conn?.end().catch(() => conn.destroy())
   }
 }
 
