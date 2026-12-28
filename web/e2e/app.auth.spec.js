@@ -260,7 +260,9 @@ test.describe('first administrator', () => {
   test('shows why the API refused', async ({ page }) => {
     await emptyStore(page)
     await page.route(/\/api\/setup$/, (r) =>
-      json(r, { statusCode: 409, message: 'setup is done: users already exist' }),
+      r.request().method() === 'POST'
+        ? json(r, { statusCode: 409, message: 'setup is done: users already exist' })
+        : r.fallback(),
     )
     await fill(page)
     await expect(page.locator('#setupErrors')).toHaveText(

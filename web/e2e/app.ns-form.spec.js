@@ -341,4 +341,66 @@ test.describe('nameserver form', () => {
     await expect(page.locator('#nsEditTransport')).toHaveValue('rsync')
     await expect(page.locator('#nsTrInterval')).toHaveValue('120')
   })
+
+  test('a saved nameserver closes the pane and lists', async ({ page }) => {
+    await setup(page)
+    await openCreate(page)
+    await fillBasics(page)
+    await page.selectOption('#nsEditType', 'bind')
+    await page.fill('#nsPubPath', '/etc/bind/zones')
+    await page.route(/\/api\/nameserver$/, (r) => {
+      if (r.request().method() !== 'POST') return r.fallback()
+      saved = r.request().postDataJSON()
+      nameservers = [{ id: 7, ...saved }]
+      return json(r, { nameserver: nameservers })
+    })
+
+    await page.locator('#nsEditSaveBtn').click()
+    await expect(page.locator('#nsEditPane')).toBeHidden()
+    await expect(page.locator('#nsTable')).toContainText('ns1.example.com.')
+  })
+
+  test("a refused save shows the API's message in the pane", async ({ page }) => {
+    await setup(page)
+    await openCreate(page)
+    await fillBasics(page)
+    await page.selectOption('#nsEditType', 'bind')
+    await page.fill('#nsPubPath', '/etc/bind/zones')
+    await page.route(/\/api\/nameserver$/, (r) =>
+      r.request().method() === 'POST'
+        ? r.fulfill({
+            status: 409,
+            contentType: 'application/json',
+            body: JSON.stringify({
+              statusCode: 409,
+              error: 'Conflict',
+              message: 'that name is taken',
+            }),
+          })
+        : r.fallback(),
+    )
+
+    await page.locator('#nsEditSaveBtn').click()
+    await expect(page.locator('#nsEditErrors')).toBeVisible()
+    await expect(page.locator('#nsEditErrors')).toHaveText('that name is taken')
+    await expect(page.locator('#nsEditPane')).toBeVisible()
+    await expect(page.locator('#nsEditSaveBtn')).toBeEnabled()
+  })
+
+  test('a save that cannot reach the API says so', async ({ page }) => {
+    await setup(page)
+    await openCreate(page)
+    await fillBasics(page)
+    await page.selectOption('#nsEditType', 'bind')
+    await page.fill('#nsPubPath', '/etc/bind/zones')
+    await page.route(/\/api\/nameserver$/, (r) =>
+      r.request().method() === 'POST' ? r.abort('connectionrefused') : r.fallback(),
+    )
+
+    await page.locator('#nsEditSaveBtn').click()
+    await expect(page.locator('#nsEditErrors')).toHaveText(
+      'Save failed due to a network error.',
+    )
+    await expect(page.locator('#nsEditSaveBtn')).toBeEnabled()
+  })
 })

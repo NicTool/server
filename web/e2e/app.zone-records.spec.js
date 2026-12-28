@@ -458,4 +458,56 @@ test.describe('zone record modal saves', () => {
     await page.locator('#zrEditOwner').press('End')
     await expect(page.locator('#zrEditOwner')).toHaveClass(/is-valid/)
   })
+
+  test('a refused create or delete shows why, and a lost request says so', async ({
+    page,
+  }) => {
+    const store = makeStore()
+    await setupApp(page, store)
+    await capture(page, store, 'POST', /\/api\/zone_record$/, {
+      error: 'Conflict',
+      message: 'that record exists',
+    })
+    await capture(page, store, 'DELETE', /\/api\/zone_record\/300$/, {
+      error: 'Forbidden',
+      message: 'not permitted',
+    })
+    const alerts = []
+    page.on('dialog', (d) => {
+      alerts.push(d.message())
+      d.accept()
+    })
+    await page.goto('/')
+    await openRecordsModal(page)
+
+    await page.getByRole('button', { name: '+ Add record' }).click()
+    await page.locator('#zrEditOwner').fill('www')
+    await page.locator('#zrEditaddress').fill('192.0.2.1')
+    await page.locator('#zrSaveButton').click()
+    await expect.poll(() => alerts).toEqual(['that record exists'])
+    await expect(page.locator('#zrEditModal')).toBeVisible()
+    await page.locator('#zrEditModal [data-bs-dismiss="modal"]').first().click()
+    await expect(page.locator('#zrEditModal')).toBeHidden()
+
+    await openFirst(page)
+    await page.locator('#zrDeleteButton').click()
+    await expect.poll(() => alerts.at(-1)).toBe('not permitted')
+    await expect(page.locator('#zrEditModal')).toBeVisible()
+    await expect(page.locator('#zrDeleteButton')).toBeEnabled()
+
+    await page.route(/\/api\/zone_record\/300$/, (r) =>
+      ['PUT', 'DELETE'].includes(r.request().method())
+        ? r.abort('connectionrefused')
+        : r.fallback(),
+    )
+    await page.locator('#zrSaveButton').click()
+    await expect
+      .poll(() => alerts.at(-1))
+      .toBe('Save failed due to a network or server error.')
+    await page.locator('#zrDeleteButton').click()
+    await expect
+      .poll(() => alerts.at(-1))
+      .toBe('Delete failed due to a network or server error.')
+    await expect(page.locator('#zrEditModal')).toBeVisible()
+  })
 })

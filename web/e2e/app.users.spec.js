@@ -192,4 +192,46 @@ test.describe('user table', () => {
     await shown.accept()
     await expect(page.locator('#userEditPane')).toBeVisible()
   })
+
+  test('needs a username', async ({ page }) => {
+    const store = makeStore()
+    await setupApp(page, store)
+    await openUsersTab(page)
+    await page.locator('#userTable tr.user-row .user-edit-btn').nth(1).click()
+    await page.locator('#userEditUsername').fill('  ')
+
+    const dialog = page.waitForEvent('dialog')
+    page.locator('#userEditSaveBtn').click()
+    const shown = await dialog
+    expect(shown.message()).toBe('Username is required.')
+    await shown.accept()
+    expect(store.puts).toEqual([])
+    await expect(page.locator('#userEditPane')).toBeVisible()
+  })
+
+  test('checks a new password as it is typed, and hides the checks when cleared', async ({
+    page,
+  }) => {
+    await setupApp(page, makeStore())
+    await openUsersTab(page)
+    await page.locator('#userTable tr.user-row .user-edit-btn').nth(1).click()
+    const hints = page.locator('#userPasswordHints')
+    const password = page.locator('#userEditPassword')
+    await expect(hints).toBeHidden()
+
+    await password.fill('Password1')
+    await expect(hints).toBeVisible()
+    await expect(page.locator('#pwHintLength')).toHaveText('✓ At least 8 characters')
+    await expect(page.locator('#pwHintLength')).toHaveClass('text-success')
+    await expect(page.locator('#pwHintUpper')).toHaveText('✗ 2 uppercase letters')
+    await expect(page.locator('#pwHintBanned')).toHaveClass('text-danger')
+
+    await password.fill('XYzw47!?qr')
+    for (const id of ['Length', 'Upper', 'Lower', 'Number', 'Special', 'Banned']) {
+      await expect(page.locator(`#pwHint${id}`)).toHaveClass('text-success')
+    }
+
+    await password.fill('')
+    await expect(hints).toBeHidden()
+  })
 })
