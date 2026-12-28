@@ -280,3 +280,153 @@ test.describe('zone modals', () => {
     await expect(shown).toHaveText('1d')
   })
 })
+
+test.describe('zone table filters and search', () => {
+  const table = (page) => page.locator('#zoneTable')
+  const rows = (page) => page.locator('#zoneTable tbody tr.zone-row')
+  const search = (page) => page.locator('#zoneTable input[type="search"]')
+  const openFilters = (page) => page.locator('#zoneTable .nt-zone-filters-toggle').click()
+
+  function zoneRequests(page) {
+    const urls = []
+    page.on('request', (r) => {
+      if (/\/api\/zone\?/.test(r.url())) urls.push(new URL(r.url()).searchParams)
+    })
+    return urls
+  }
+
+  test('the filters panel stays open across a reload', async ({ page }) => {
+    await setupApp(page, makeStore(3))
+    const toggle = page.locator('#zoneTable .nt-zone-filters-toggle')
+    await expect(page.locator('#zoneTable .nt-zone-filters')).toHaveCount(0)
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    await expect(page.locator('#zoneTable .nt-zone-filters')).toBeVisible()
+
+    await page.reload()
+    await expect(page.locator('#zoneTable .nt-zone-filters')).toBeVisible()
+    await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  test('Subgroups asks for subgroup zones and is remembered', async ({ page }) => {
+    await setupApp(page, makeStore(3))
+    const urls = zoneRequests(page)
+    await openFilters(page)
+    await page.locator('#zoneTable .nt-subgroups').check()
+    await expect.poll(() => urls.at(-1)?.get('include_subgroups')).toBe('true')
+
+    urls.length = 0
+    await page.reload()
+    await expect(rows(page)).toHaveCount(3)
+    const scoped = urls.find((u) => u.get('gid') === '1')
+    expect(scoped.get('include_subgroups')).toBe('true')
+    await expect(page.locator('#zoneTable .nt-subgroups')).toBeChecked()
+  })
+
+  test('Deleted lists deleted zones, and Restore brings one back', async ({ page }) => {
+    const store = makeStore(3)
+    store.zones[1].deleted = true
+    await setupApp(page, store)
+    const puts = []
+    page.on('request', (r) => {
+      if (r.method() === 'PUT') puts.push([new URL(r.url()).pathname, r.postDataJSON()])
+    })
+
+    await openFilters(page)
+    await page.locator('#zoneTable .nt-show-deleted').check()
+    await expect(rows(page)).toHaveCount(1)
+    await expect(rows(page).first()).toContainText('z001.example.com')
+    await expect(rows(page).first().locator('.zone-edit-btn')).toHaveCount(0)
+
+    await rows(page).first().locator('.zone-restore-btn').click()
+    await expect(table(page)).toContainText('Restored zone z001.example.com')
+    await expect(table(page)).toContainText('No zones.')
+    expect(puts).toEqual([['/api/zone/301', { deleted: false }]])
+
+    await page.locator('#zoneTable .nt-show-deleted').uncheck()
+    await expect(rows(page)).toHaveCount(3)
+  })
+
+  test('In zones searches records across zones and opens the zone of a hit', async ({
+    page,
+  }) => {
+    const store = makeStore(3)
+    await setupApp(page, store)
+    const searches = []
+    await page.route(/\/api\/zone_record\?/, (r) => {
+      searches.push(new URL(r.request().url()).searchParams.get('search'))
+      return json(r, {
+        zone_record: [
+          { id: 1, zid: 300, owner: 'z000.example.com.', type: 'TXT', ttl: 300 },
+          { id: 2, zid: 999, owner: 'gone.example.org.', type: 'TXT', ttl: 300 },
+        ],
+        meta: { pagination: { total: 40, filtered: 2 } },
+      })
+    })
+
+    await openFilters(page)
+    await page.locator('#zoneTable .nt-in-zones').check()
+    await expect(search(page)).toHaveAttribute(
+      'placeholder',
+      'Search records in all zones…',
+    )
+    await search(page).fill('spf')
+
+    const hits = page.locator('#zoneTable tr.zone-record-hit')
+    await expect(hits).toHaveCount(2)
+    expect(searches).toEqual(['spf'])
+    await expect(hits.nth(0).locator('td').first()).toHaveText('z000.example.com')
+    await expect(hits.nth(1).locator('td').first()).toHaveText('#999')
+    await expect(hits.nth(0)).toContainText('TXT')
+
+    await hits.nth(1).locator('td').first().click()
+    await expect(page.locator('#zoneRecordsModal')).toBeHidden()
+    await hits.nth(0).locator('td').first().click()
+    await expect(page.locator('#zoneRecordsModal')).toBeVisible()
+  })
+
+  test('In zones with no hits says so', async ({ page }) => {
+    await setupApp(page, makeStore(3))
+    await openFilters(page)
+    await page.locator('#zoneTable .nt-in-zones').check()
+    await search(page).fill('nothing')
+    await expect(table(page)).toContainText('No records match your search.')
+  })
+
+  test('a zone search with no match says so', async ({ page }) => {
+    await setupApp(page, makeStore(3))
+    await search(page).fill('nope')
+    await expect(table(page)).toContainText('No zones match your search.')
+  })
+
+  test('sorting by description asks the server, then reverses', async ({ page }) => {
+    await setupApp(page, makeStore(3))
+    const urls = zoneRequests(page)
+    const header = page.locator('#zoneTable th', { hasText: 'Description' })
+
+    await header.click()
+    await expect(header).toHaveAttribute('aria-sort', 'ascending')
+    await expect
+      .poll(
+        () => urls.at(-1) && [urls.at(-1).get('sort_by'), urls.at(-1).get('sort_dir')],
+      )
+      .toEqual(['description', 'asc'])
+    await header.click()
+    await expect(header).toHaveAttribute('aria-sort', 'descending')
+    await expect.poll(() => urls.at(-1).get('sort_dir')).toBe('desc')
+  })
+
+  test('a failed load or record search says which', async ({ page }) => {
+    await setupApp(page, makeStore(3))
+    await page.route(/\/api\/zone\?/, (r) => r.abort('connectionrefused'))
+    await search(page).fill('z00')
+    await expect(table(page)).toContainText('Failed to load zones')
+    await expect(rows(page)).toHaveCount(0)
+
+    await page.route(/\/api\/zone_record\?/, (r) => r.abort('connectionrefused'))
+    await openFilters(page)
+    await page.locator('#zoneTable .nt-in-zones').check()
+    await expect(table(page)).toContainText('Failed to search records')
+  })
+})
