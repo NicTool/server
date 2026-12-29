@@ -3,7 +3,15 @@ import js from '@eslint/js'
 
 export default [
   {
-    ignores: ['**/package-lock.json', 'node_modules/**', '.release/**', 'html/dist/**'],
+    ignores: [
+      '**/package-lock.json',
+      'node_modules/**',
+      '.release/**',
+      'html/dist/**',
+      'coverage/**',
+      'test-results/**',
+      'playwright-report/**',
+    ],
   },
   js.configs.recommended,
   {
