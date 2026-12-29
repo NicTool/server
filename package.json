@@ -36,7 +36,7 @@
     "test:coverage": "node --test --experimental-test-coverage",
     "test:coverage:lcov": "mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
     "test:e2e": "playwright test",
-    "test:e2e:coverage": "NT_COVERAGE=1 vite build && NT_COVERAGE=1 playwright test --project=app",
+    "test:e2e:coverage": "NT_COVERAGE=1 vite build && NT_COVERAGE=1 playwright test --project=app --project=live",
     "versions": "npx npm-dep-mgr check",
     "versions:fix": "npx npm-dep-mgr update",
     "watch": "node --test --watch test/*.js",
