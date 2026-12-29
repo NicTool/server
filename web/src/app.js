@@ -382,7 +382,8 @@ async function attemptLogin() {
       payload: { username, password },
     })
     if (!response?.session) {
-      errors.textContent = response?.message ?? 'Login failed.'
+      // The API refuses bad credentials with { err }, and throttles with { message }.
+      errors.textContent = response?.message ?? response?.err ?? 'Login failed.'
       return
     }
     Cookie.set('nt-token', response.session.token, { days: 1 })
