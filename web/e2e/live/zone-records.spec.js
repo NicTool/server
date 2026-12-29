@@ -213,19 +213,15 @@ test.describe('zone record editor', () => {
   })
 
   test("a refused save shows the API's message and stays open", async ({ page, api }) => {
-    const { zone, records } = await openZone(page, api, 1)
-    await api.record(zone, {
-      owner: `alias.${zone.zone}.`,
-      type: 'CNAME',
-      cname: 'elsewhere.example.',
-    })
+    const { records } = await openZone(page, api, 2)
     const alerts = alertsOf(page)
 
     await openFirst(page)
-    await page.locator('#zrEditOwner').fill('alias')
+    await page.locator('#zrEditOwner').fill('h001')
+    await page.locator('#zrEditaddress').fill(records[1].address)
     await page.locator('#zrSaveButton').click()
     await expect.poll(() => alerts.length).toBe(1)
-    expect(alerts[0]).toMatch(/is a CNAME, so it can't hold A records/)
+    expect(alerts[0]).toMatch(/is already .* with this rdata/)
     await expect(page.locator('#zrEditModal')).toBeVisible()
     await expect(page.locator('#zrSaveButton')).toBeEnabled()
     expect((await record(api, records[0].id)).owner).toBe(records[0].owner)
