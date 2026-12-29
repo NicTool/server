@@ -53,7 +53,7 @@ const MIME = {
  * @param {string} opts.configDir    Absolute path to the NicTool data root.
  * @param {{ cert: string, key: string }|null} opts.tls  PEM-encoded TLS material.
  * @param {string} opts.host         Hostname shown in the server URL.
- * @param {string} [opts.bindHost]   Address to bind; defaults to opts.host.
+ * @param {string|null} [opts.bindHost] Address to bind; defaults to opts.host, and null binds every interface.
  * @param {number} opts.port         Port to listen on (443 or 8443).
  * @param {object} [opts.nicConfig]  Parsed nictool.toml contents, or null.
  * @param {object} [opts.apiServer]  Initialized (but not listening) Hapi server for in-process API.
@@ -109,7 +109,7 @@ export async function startServer({
 
   await new Promise((resolve, reject) => {
     server.once('error', reject)
-    server.listen(port, bindHost, resolve)
+    server.listen(port, bindHost ?? undefined, resolve)
   })
 
   const scheme = useTLS ? 'https' : 'http'
@@ -651,6 +651,7 @@ async function saveConfig(req, res, ctx) {
   const config = {
     configured: true,
     api: { ...submitted.api, mode },
+    ...(ctx.nicConfig?.http && { http: ctx.nicConfig.http }),
   }
 
   try {
@@ -696,8 +697,8 @@ function validateConfig(config) {
       }),
       port: Joi.when('mode', {
         is: Joi.valid('remote', 'tcp'),
-        then: Joi.number().port().required(),
-        otherwise: Joi.number().port().optional(),
+        then: Joi.number().port().min(1).required(),
+        otherwise: Joi.number().port().min(1).optional(),
       }),
       scheme: Joi.string().valid('http', 'https').optional(),
     }).required(),

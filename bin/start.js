@@ -2,7 +2,6 @@
 
 import { execFile } from 'node:child_process'
 import fs from 'node:fs/promises'
-import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import process from 'node:process'
@@ -13,6 +12,7 @@ import { AxfrServer, FileSource, MysqlSource } from '@nictool/dns-nameserver'
 import { startServer } from '../index.js'
 import ApiProcess from '../lib/api-process.js'
 import NameserverSupervisor from '../lib/nameservers.js'
+import { choosePort, randomAvailablePort } from '../lib/ports.js'
 import {
   buildRemoteUrl,
   etcDir,
@@ -31,11 +31,12 @@ const execFileAsync = promisify(execFile)
 const { values } = parseArgs({
   options: {
     config: { type: 'string', short: 'c' },
+    help: { type: 'boolean', short: 'h' },
   },
   strict: true,
 })
 
-if (!values.config) {
+if (!values.config || values.help) {
   console.log(`Usage: nictool-server -c <config-dir>
 
 Options:
@@ -88,13 +89,17 @@ if (useTLS) {
   console.log('TLS disabled by NICTOOL_TLS=false')
 }
 
-const bindHost = process.env.NICTOOL_BIND_HOST || host
+// The cert hostname's DNS can name addresses this host no longer has, so
+// listen on every interface unless told otherwise. A localhost certificate
+// means a local-only server.
+const bindHost =
+  process.env.NICTOOL_BIND_HOST || (host === 'localhost' ? 'localhost' : null)
 
 // ---------------------------------------------------------------------------
 // NicTool bootstrap config (nictool.json)
 // ---------------------------------------------------------------------------
 
-const nicConfig = await readBootstrap(configDir)
+let nicConfig = await readBootstrap(configDir)
 
 // ---------------------------------------------------------------------------
 // Port selection – prefer 443/8443 for HTTPS and 8080 for HTTP
@@ -102,10 +107,13 @@ const nicConfig = await readBootstrap(configDir)
 
 let port
 if (useTLS) {
-  port =
-    (await resolvePort(bindHost, 443)) ??
-    (await resolvePort(bindHost, 8443)) ??
-    (await randomAvailablePort(bindHost))
+  const chosen = await choosePort(bindHost, [nicConfig?.http?.port, 443, 8443])
+  port = chosen.port
+  // Kept for the next start, so the configurator's URL stays put.
+  if (chosen.random) {
+    nicConfig = { ...nicConfig, http: { ...nicConfig?.http, port } }
+    await writeBootstrap(configDir, nicConfig)
+  }
 } else {
   port = parsePort(process.env.NICTOOL_HTTP_PORT, 8080)
 }
@@ -162,7 +170,7 @@ if (nicConfig?.configured === true) {
   // Pre-select a random port to suggest for the API in the configuration form
   // ---------------------------------------------------------------------------
 
-  const suggestedApiPort = await randomAvailablePort(host)
+  const suggestedApiPort = await randomAvailablePort()
 
   // ---------------------------------------------------------------------------
   // Start configurator; wire up API once config is saved
@@ -426,35 +434,6 @@ async function initInProcessAPI() {
     console.error(`API init failed: ${err.message}`)
     return { apiServer: null, apiRemoteUrl: null, error: err.message }
   }
-}
-
-/**
- * Bind to port 0 to get a random available port assigned by the OS.
- */
-function randomAvailablePort(bindHost = 'localhost') {
-  return new Promise((resolve, reject) => {
-    const srv = net.createServer()
-    srv.once('error', reject)
-    srv.listen(0, bindHost, () => {
-      const { port } = srv.address()
-      srv.close(() => resolve(port))
-    })
-  })
-}
-
-/**
- * Return `preferred` if it is available to bind on `host`, otherwise null.
- * Covers both EACCES (no privilege) and EADDRINUSE (already in use).
- */
-function resolvePort(bindHost, preferred) {
-  return new Promise((resolve) => {
-    const probe = net.createServer()
-    probe.once('error', () => resolve(null))
-    probe.once('listening', () => {
-      probe.close(() => resolve(preferred))
-    })
-    probe.listen(preferred, bindHost)
-  })
 }
 
 function parsePort(value, fallback) {

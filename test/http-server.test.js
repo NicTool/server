@@ -62,3 +62,57 @@ test('leaves other paths that start like them alone', async () => {
     assert.notDeepEqual(await response.json().catch(() => null), { path: url }, url)
   }
 })
+
+test('listens on every interface when given no bind address', async () => {
+  const { startServer } = await import(new URL('../index.js', import.meta.url))
+  const everywhere = await startServer({
+    configDir: tmp,
+    tls: null,
+    host: 'localhost',
+    bindHost: null,
+    port: 0,
+    nicConfig: { configured: true, api: { mode: 'remote' } },
+  })
+  try {
+    assert.ok(['::', '0.0.0.0'].includes(everywhere.address().address))
+  } finally {
+    await new Promise((resolve) => everywhere.close(resolve))
+  }
+})
+
+test('configurator refuses tcp port 0 and keeps the saved HTTPS port', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nt-http-save-'))
+  const { startServer } = await import(new URL('../index.js', import.meta.url))
+  const fresh = await startServer({
+    configDir: dir,
+    tls: null,
+    host: 'localhost',
+    bindHost: '127.0.0.1',
+    port: 0,
+    nicConfig: { http: { port: 8888 } },
+  })
+  const save = (api) =>
+    fetch(`http://127.0.0.1:${fresh.address().port}/nt/config`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        api,
+        store: { type: 'json', path: path.join(dir, 'store') },
+      }),
+    })
+  try {
+    const refused = await save({ mode: 'tcp', port: 0 })
+    assert.equal(refused.status, 400)
+    assert.match((await refused.json()).error, /port/)
+
+    assert.equal((await save({ mode: 'tcp', port: 3999 })).status, 200)
+    const written = JSON.parse(
+      fs.readFileSync(path.join(dir, 'etc', 'nictool.json'), 'utf8'),
+    )
+    assert.deepEqual(written.http, { port: 8888 })
+    assert.equal(written.api.port, 3999)
+  } finally {
+    await new Promise((resolve) => fresh.close(resolve))
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
