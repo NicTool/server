@@ -82,13 +82,13 @@ test.describe('logged out', () => {
     expect(await honoured(page, await token(page))).toBe(true)
   })
 
-  test('a refused login says so, and keeps no token', async ({ page, tenant }) => {
+  test('a refused login says why, and keeps no token', async ({ page, tenant }) => {
     await page.goto('/')
     await page.locator('#username').fill(loginAs(tenant))
     await page.locator('#password').fill('Wrong-password#42')
     await page.locator('#login_form_submit').click()
 
-    await expect(page.locator('#loginErrors')).toHaveText('Login failed.')
+    await expect(page.locator('#loginErrors')).toHaveText('Invalid authentication')
     await expect(page.locator('#login_div')).toBeVisible()
     await expect(page.locator('#login_form_submit')).toBeEnabled()
     expect(await token(page)).toBeUndefined()
