@@ -125,6 +125,9 @@ if (useTLS) {
 const supervisor = new NameserverSupervisor()
 let apiProcess = null
 let axfrServer = null
+let nameserverBootstrap = null
+let reloading = null
+let reloadAgain = false
 
 async function shutdown() {
   try {
@@ -161,6 +164,7 @@ if (nicConfig?.configured === true) {
     apiRemoteUrl,
     apiPid: pid,
     supervisor,
+    onNameserversChanged: reloadNameservers,
     startApi: startAPI,
     stopApi: stopAPI,
   })
@@ -184,6 +188,7 @@ if (nicConfig?.configured === true) {
     port,
     nicConfig,
     supervisor,
+    onNameserversChanged: reloadNameservers,
     suggestedPorts: { api: suggestedApiPort },
     startApi: startAPI,
     stopApi: stopAPI,
@@ -296,6 +301,7 @@ async function generateTLS(dir, hostname) {
  * carried in an older bootstrap config are moved into the store first.
  */
 async function startNameservers(config) {
+  nameserverBootstrap = config
   try {
     const migrated = await migrateNameservers(configDir, config, writeBootstrap)
     const nsConfig = await resolveNameserverConfig(configDir, migrated)
@@ -304,6 +310,31 @@ async function startNameservers(config) {
   } catch (err) {
     console.error(`Supervisor start failed: ${err.message}`)
   }
+}
+
+/**
+ * Restart the nameservers after a nameserver is created, changed or deleted
+ * through the API. Changes landing during a reload are folded into one more.
+ */
+function reloadNameservers() {
+  if (!nameserverBootstrap) return
+  if (reloading) {
+    reloadAgain = true
+    return
+  }
+  reloading = (async () => {
+    do {
+      reloadAgain = false
+      try {
+        await supervisor.stop()
+      } catch (err) {
+        console.error(`Nameserver stop failed: ${err.message}`)
+      }
+      await startNameservers(nameserverBootstrap)
+    } while (reloadAgain)
+  })().finally(() => {
+    reloading = null
+  })
 }
 
 /**
@@ -317,6 +348,11 @@ async function startNameservers(config) {
  * gets exactly the zones assigned to it.
  */
 async function startAxfrServer(config, nsConfig) {
+  // A configurator save or nameserver change starts over; the old listener
+  // would otherwise keep its port and refuse the new one.
+  await axfrServer?.stop()
+  axfrServer = null
+
   const axfr = config?.axfr
   if (!axfr?.listen?.length) return
 
@@ -325,7 +361,7 @@ async function startAxfrServer(config, nsConfig) {
     axfrServer = new AxfrServer({
       listen: axfr.listen,
       source,
-      nameservers: nsConfig.nameserver ?? [],
+      nameservers: nsConfig.peers ?? nsConfig.nameserver ?? [],
       maxMessageSize: axfr.maxMessageSize,
     })
     axfrServer.on('error', (err) => console.error(`AXFR: ${err.message}`))

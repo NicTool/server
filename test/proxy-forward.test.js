@@ -10,6 +10,7 @@ let upstream, server, base, seen, inProcess, inProcessBase
 let upstreamStatus = 200
 const changes = []
 const supervisor = { notifyZoneChanged: (detail) => changes.push(detail) }
+let reloads = 0
 const apiServer = {
   inject: async ({ payload }) => ({
     statusCode: upstreamStatus,
@@ -37,6 +38,7 @@ before(async () => {
     nicConfig: { configured: true, api: { mode: 'tcp' } },
     apiRemoteUrl: `http://127.0.0.1:${upstream.address().port}`,
     supervisor,
+    onNameserversChanged: () => reloads++,
   })
   base = `http://127.0.0.1:${server.address().port}`
 
@@ -47,6 +49,7 @@ before(async () => {
     nicConfig: { configured: true, api: { mode: 'in_process' } },
     apiServer,
     supervisor,
+    onNameserversChanged: () => reloads++,
   })
   inProcessBase = `http://127.0.0.1:${inProcess.address().port}`
 })
@@ -70,6 +73,7 @@ for (const [mode, at] of [
   ['in-process', () => inProcessBase],
 ]) {
   test(`tells the nameservers of a zone write through the ${mode} API`, async () => {
+    reloads = 0
     const call = (method, url, status = 200) => {
       upstreamStatus = status
       return fetch(`${at()}/api${url}`, {
@@ -87,18 +91,31 @@ for (const [mode, at] of [
     upstreamStatus = 200
     assert.deepEqual(
       changes.map(({ method, path }) => `${method} ${path}`),
-      ['POST /zone_record', 'DELETE /zone/1?deleted=false', 'PUT /nameserver/2'],
+      ['POST /zone_record', 'DELETE /zone/1?deleted=false'],
     )
+    assert.equal(reloads, 1, 'the nameserver write restarts them')
   })
 }
 
 test('refuses a request body over 1 MiB to the in-process API', async () => {
-  const big = 'x'.repeat(1024 * 1024 + 1)
-  const res = await fetch(`${inProcessBase}/api/zone`, { method: 'POST', body: big })
-  assert.equal(res.status, 413)
+  // Only the header is sent: the server answers before any body arrives, and a
+  // client still uploading may see the closed socket instead of the 413.
+  const res = await new Promise((resolve, reject) => {
+    const req = http.request(`${inProcessBase}/api/zone`, {
+      method: 'POST',
+      headers: { 'Content-Length': 1024 * 1024 + 1 },
+    })
+    req.on('response', resolve)
+    req.on('error', reject)
+    req.flushHeaders()
+  })
+  res.resume()
+  assert.equal(res.statusCode, 413)
+  res.socket.destroy()
+
   const ok = await fetch(`${inProcessBase}/api/zone`, {
     method: 'POST',
-    body: big.slice(1),
+    body: 'x'.repeat(1024 * 1024),
   })
   assert.deepEqual([ok.status, (await ok.json()).length], [200, 1024 * 1024])
 })
@@ -113,4 +130,15 @@ test('refuses a chunked body once it passes 1 MiB', async () => {
   })
   res.resume()
   assert.equal(res.statusCode, 413)
+})
+
+test('restarts the nameservers after a nameserver write', async () => {
+  changes.length = 0
+  reloads = 0
+  for (const method of ['POST', 'PUT', 'DELETE']) {
+    await fetch(`${inProcessBase}/api/nameserver/2`, { method, body: '{}' })
+  }
+  await fetch(`${inProcessBase}/api/nameserver/2`)
+  assert.equal(reloads, 3)
+  assert.deepEqual(changes, [], 'a restart reads every zone anyway')
 })
