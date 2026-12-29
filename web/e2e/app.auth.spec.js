@@ -48,6 +48,48 @@ test.describe('logged out', () => {
     await expect(page.locator('#profileMenu')).toBeHidden()
   })
 
+  test('any refused token falls back to the login form and is dropped', async ({
+    page,
+  }) => {
+    await page
+      .context()
+      .addCookies([{ name: 'nt-token', value: 'revoked', url: 'http://localhost:5175' }])
+    await page.route('**/nt/config', (r) => json(r, {}))
+    await page.route(/\/api\/session/, (r) =>
+      r.fulfill({
+        status: 401,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          statusCode: 401,
+          error: 'Unauthorized',
+          message: 'Invalid token signature',
+        }),
+      }),
+    )
+
+    await page.goto('/')
+
+    await expect(page.locator('#login_div')).toBeVisible()
+    await expect(page.locator('#mainTabs')).toBeHidden()
+    const cookies = await page.context().cookies()
+    expect(cookies.find((c) => c.name === 'nt-token')).toBeUndefined()
+  })
+
+  test('an unreachable server shows the login form with the reason', async ({ page }) => {
+    await page
+      .context()
+      .addCookies([{ name: 'nt-token', value: 'kept', url: 'http://localhost:5175' }])
+    await page.route('**/nt/config', (r) => json(r, {}))
+    await page.route(/\/api\//, (r) => r.abort('connectionrefused'))
+
+    await page.goto('/')
+
+    await expect(page.locator('#login_div')).toBeVisible()
+    await expect(page.locator('#loginErrors')).toHaveText(/could not be reached/)
+    const cookies = await page.context().cookies()
+    expect(cookies.find((c) => c.name === 'nt-token')?.value).toBe('kept')
+  })
+
   test('logging in reveals the tabs and the profile menu', async ({ page }) => {
     await page
       .context()

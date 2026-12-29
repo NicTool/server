@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 - fix(web): the record editor's first Save click is no longer lost #27
 - fix(server): refuse a request body over 1 MiB with 413 #27
 - fix(server): the generated TLS key is readable only by its owner #27
+- fix(web): a stale or unreachable session shows the login form #30
 - fix(server): listen on every interface; NICTOOL_BIND_HOST narrows it #28
 - fix(server): a fallback HTTPS port is kept across restarts #28
 - fix(api): the tcp API stops with the server, even after kill -9 #28
